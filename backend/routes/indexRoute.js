@@ -7,6 +7,7 @@ const fileRouter = require('./fileRouter')
 const euroPostRouter = require('./euroPostRouter')
 const expenseRouter = require('./expenseRouter')
 const myFilesRouter = require('./myFilesRouter')
+const editorRouter = require('./editorRouter');
 
 router.use('/order', orderRouter)
 router.use('/settings', settingsRouter)
@@ -15,5 +16,6 @@ router.use('/file', fileRouter)
 router.use('/ep', euroPostRouter)
 router.use('/expense', expenseRouter)
 router.use('/my-files', myFilesRouter)
+router.use('/editor', editorRouter);
 
 module.exports = router

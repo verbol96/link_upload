@@ -5,6 +5,8 @@ export const API_URL = window.location.hostname === "link1.by"
     ? "https://link1.by:8002/"
     : `http://${window.location.hostname}:8002/`;
 
+
+
 export const $host = axios.create({
     withCredentials: true,
     baseURL: API_URL,

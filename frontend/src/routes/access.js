@@ -10,7 +10,8 @@ export const MENU_GROUPS = [
         roles: ['ADMIN', 'WORKER'],
         items: [
             { label: 'Заказы',   path: '/table',    icon: 'bi-receipt' },
-            { label: 'Редактор', path: '/redactor', icon: 'bi-image' },
+            { label: 'Редактор', path: '/redactor', icon: 'bi-crop' },
+            { label: 'Редактор AI',       path: '/EditorAI', icon: 'bi-crop' },
             { label: 'Клиенты',  path: '/users',    icon: 'bi-people' },
             { label: 'Файлы',    path: '/cloud',    icon: 'bi-folder2-open' },
         ],
@@ -53,6 +54,7 @@ export const MENU_GROUPS = [
 // Например, /history — доступна всем авторизованным, но пункта в меню нет.
 export const EXTRA_ROUTES = [
     { path: '/history', roles: ['ADMIN', 'WORKER', 'PARTNER', 'USER'] },
+    { path: '/editorTest', roles: ['ADMIN'] },
 ];
 
 // Публичные роуты (когда не авторизован)

@@ -21,6 +21,7 @@
     "express-fileupload": "^1.4.0",
     "express-validator": "^7.0.1",
     "gm": "^1.25.0",
+    "heic-convert": "^2.1.0",
     "http-proxy-middleware": "^3.0.0",
     "https": "^1.0.0",
     "jpeg-js": "^0.4.4",
@@ -29,11 +30,12 @@
     "libheif-js": "^1.17.1",
     "mime-types": "^2.1.35",
     "moment-timezone": "^0.5.45",
+    "onnxruntime-node": "^1.31.1",
     "pg": "^8.10.0",
     "pg-hstore": "^2.3.4",
     "querystring": "^0.2.1",
     "sequelize": "^6.31.1",
-    "sharp": "^0.33.1"
+    "sharp": "^0.33.5"
   },
   "devDependencies": {
     "nodemon": "^2.0.22"

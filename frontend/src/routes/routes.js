@@ -1,4 +1,3 @@
-
 import Setting from "../pages/Setting"
 import Statistic from "../pages/Statistic"
 import Table from "../pages/Table"
@@ -15,6 +14,7 @@ import MyOrders from "../pages/MyOrders"
 import MyProfile from "../pages/MyProfile"
 import Templates from "../pages/Templates"
 import Contacts from "../pages/Contacts"
+import {EditorAI} from "../pages/EditorAI"
 
 // ============================================================
 // Маппинг: путь → компонент.
@@ -22,20 +22,21 @@ import Contacts from "../pages/Contacts"
 // Права доступа (кто какие пути видит) — в src/lib/access.js
 // ============================================================
 export const COMPONENT_MAP = {
-    '/table':     Table,
-    '/redactor':  RedactorPhoto,
-    '/users':     Users,
-    '/cloud':     Cloud,
-    '/myOrders':  MyOrders,
-    '/myProfile': MyProfile,
-    '/myFiles':   MyFiles,
-    '/web':       Web,
-    '/expenses':  Expenses,
-    '/statistic': Statistic,
-    '/setting':   Setting,
-    '/history':   History,
-    '/auth':      Auth,
-    '/tools':     Tools,
-    '/templates': Templates,
-    '/contacts':  Contacts,
+    '/table':      Table,
+    '/redactor':   RedactorPhoto,
+    '/users':      Users,
+    '/cloud':      Cloud,
+    '/myOrders':   MyOrders,
+    '/myProfile':  MyProfile,
+    '/myFiles':    MyFiles,
+    '/web':        Web,
+    '/expenses':   Expenses,
+    '/statistic':  Statistic,
+    '/setting':    Setting,
+    '/history':    History,
+    '/auth':       Auth,
+    '/tools':      Tools,
+    '/templates':  Templates,
+    '/contacts':   Contacts,
+    '/EditorAI': EditorAI,
 };
