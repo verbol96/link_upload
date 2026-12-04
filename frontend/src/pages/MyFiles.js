@@ -378,12 +378,20 @@ function FolderModal({ folder, settings, busy, onClose, onSave }) {
             <textarea
               id="folder-note"
               rows={2}
-              maxLength={2000}
+              maxLength={400}
               value={note}
               onChange={event => setNote(event.target.value)}
               placeholder="Пожелания к печати..."
               className="block min-h-[72px] w-full resize-y rounded-lg border border-[#DDE2E8] bg-white px-3 py-2.5 text-[13px] leading-relaxed text-[#334155] outline-none placeholder:text-[#A0AAB8] focus:border-[#274C77] focus:ring-1 focus:ring-[#274C77]/10"
             />
+            <div className={`mt-1 text-right text-[11px] ${
+    note.length >= 400
+        ? 'text-red-500'
+        : 'text-[#94A3B8]'
+}`}>
+    {note.length >= 400 && 'Достигнут лимит · '}
+    {note.length} / 400
+</div>
           </div>
         </div>
 

@@ -21,5 +21,6 @@ router.put('/changeAboutUser/:id', orderController.changeAboutUser)
 router.get('/getMaterialStats', orderController.getMaterialStats);
 router.post('/uploadCompleted/:id', orderController.uploadCompleted)
 router.post('/telegramWebhook', orderController.telegramWebhook)
+router.put('/markProcessed/:folderId', orderController.markProcessed)
 
 module.exports = router

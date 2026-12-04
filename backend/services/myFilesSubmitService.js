@@ -264,21 +264,36 @@ exports.submitDraft = async (userId, requestData = {}) => {
 
     // ===== Формирование примечаний =====
 
-    const folderNotes = folders
-      .filter(folder => folder.note?.trim())
-      .map(folder => {
-        const name =
-          folder.name?.trim() ||
-          folder.format ||
-          'Без названия';
+    // ===== Формирование примечаний =====
 
-        return `Папка «${name}»: ${folder.note.trim()}`;
-      });
+const folderNotes = nonEmptyFolders
+  .filter(folder => folder.note?.trim())
+  .map(folder => {
+    const name =
+      folder.name?.trim() ||
+      folder.format ||
+      'Без названия';
 
-    const orderOther = [
-      data.other,
-      ...folderNotes
-    ].filter(Boolean).join('\n\n');
+    const paper = {
+      glossy: 'глянец',
+      lustre: 'люстр'
+    }[folder.paperType];
+
+    const count = getFolderItems(folder).length;
+
+    const label = [
+      name,
+      paper,
+      `${count} шт.`
+    ].filter(Boolean).join(', ');
+
+    return `(${label}) ${folder.note.trim()}`;
+  });
+
+const orderOther = [
+  data.other,
+  ...folderNotes
+].filter(Boolean).join('\n\n');
 
     // ===== Создание заказа =====
 

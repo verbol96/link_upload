@@ -372,67 +372,140 @@ class orderController{
 
 
 
-    async getAll(req,res){
-
-        const orders = await Order.findAll({
-
-            where: {
-
-              createdAt: {
-
-                [Op.gte]: new Date(new Date().getFullYear(), new Date().getMonth() - 2, new Date().getDate())
-
-              }
-
-            },
-
-            include: [
-
-              {
-
+async getAll(req, res) {
+    const orders = await Order.findAll({
+        where: {
+            createdAt: {
+                [Op.gte]: new Date(
+                    new Date().getFullYear(),
+                    new Date().getMonth() - 2,
+                    new Date().getDate()
+                )
+            }
+        },
+        include: [
+            {
                 model: User,
-
-                attributes: ['id', 'FIO', 'phone', 'orderCount', 'totalOrderSum', 'aboutUser', 'role'] 
-
-              },
-
-              {
-
+                attributes: [
+                    'id', 'FIO', 'phone',
+                    'orderCount', 'totalOrderSum',
+                    'aboutUser', 'role'
+                ]
+            },
+            {
                 model: Photo
+            }
+        ]
+    });
 
-              }
+    const settings = await Settings.findAll();
 
-            ] 
+    const users = await User.findAll({
+        attributes: [
+            'id', 'FIO', 'phone',
+            'role', 'orderCount', 'aboutUser'
+        ]
+    });
 
-          });
+    const folderIds = [...new Set(
+        orders
+            .map(order => order.main_dir_id)
+            .filter(Boolean)
+    )];
 
-        const settings = await Settings.findAll()
+    const folders = folderIds.length
+        ? await File.findAll({
+            where: {
+                id: { [Op.in]: folderIds },
+                type: 'dir'
+            },
+            attributes: ['id', 'name', 'isDownload'],
+            raw: true
+        })
+        : [];
 
-        const users = await User.findAll({
+    const folderMap = new Map(
+        folders.map(folder => [
+            String(folder.id),
+            { ...folder, size: 0 }
+        ])
+    );
 
-          attributes: ['id', 'FIO', 'phone', 'role', 'orderCount', 'aboutUser']
+    if (folders.length) {
+        const tableName = sequelize
+            .getQueryInterface()
+            .queryGenerator
+            .quoteTable(File.getTableName());
 
+        const [sizes] = await sequelize.query(`
+            WITH RECURSIVE tree AS (
+                SELECT
+                    id AS root_id,
+                    id,
+                    type,
+                    size
+                FROM ${tableName}
+                WHERE id IN (:ids)
+
+                UNION ALL
+
+                SELECT
+                    tree.root_id,
+                    f.id,
+                    f.type,
+                    f.size
+                FROM ${tableName} f
+                INNER JOIN tree
+                    ON f.parent = tree.id
+                WHERE tree.type = 'dir'
+            )
+            SELECT
+                root_id,
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN type <> 'dir'
+                            THEN COALESCE(size::numeric, 0)
+                            ELSE 0
+                        END
+                    ),
+                    0
+                ) AS total_size
+            FROM tree
+            GROUP BY root_id
+        `, {
+            replacements: {
+                ids: folders.map(folder => folder.id)
+            }
         });
 
+        sizes.forEach(item => {
+            const folder = folderMap.get(
+                String(item.root_id)
+            );
 
-
-          const moscowOrders = orders.map(order => {
-
-            const moscowTime = moment(order.createdAt).tz('Europe/Moscow'); // Преобразование в Московскую временную зону
-
-            return {
-
-              ...order.toJSON(),
-
-              createdAt: moscowTime.format() // Форматирование даты и времени в строку
-
-            };
-
-          });
-
-        return res.json({orders: moscowOrders, settings, users})
-
+            if (folder) {
+                folder.size = Number(item.total_size) || 0;
+            }
+        });
     }
+
+    const moscowOrders = orders.map(order => ({
+        ...order.toJSON(),
+        createdAt: moment(order.createdAt)
+            .tz('Europe/Moscow')
+            .format(),
+        folder: folderMap.get(
+            String(order.main_dir_id)
+        ) || null
+    }));
+
+    return res.json({
+        orders: moscowOrders,
+        settings,
+        users
+    });
+}
 
 
 
@@ -670,7 +743,51 @@ class orderController{
 
     }
 
+async markProcessed(req, res) {
+    try {
+        const { folderId } = req.params;
 
+        const order = await Order.findOne({
+            where: { main_dir_id: folderId }
+        });
+
+        if (!order) {
+            return res.json({
+                success: true,
+                updated: false
+            });
+        }
+
+        const [updated] = await Order.update(
+            { status: 2 },
+            {
+                where: {
+                    id: order.id,
+                    status: { [Op.in]: [0, 1] }
+                }
+            }
+        );
+
+        await File.update(
+    { isDownload: true },
+    { where: { id: folderId, type: 'dir' } }
+);
+
+        return res.json({
+            success: true,
+            updated: updated > 0,
+            orderId: order.id,
+            status: updated > 0 ? 2 : order.status
+        });
+
+    } catch (error) {
+        console.error('Ошибка изменения статуса:', error);
+
+        return res.status(500).json({
+            message: 'Не удалось изменить статус заказа'
+        });
+    }
+}
 
     async updateStatus(req,res){
 

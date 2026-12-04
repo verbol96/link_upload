@@ -423,12 +423,17 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
                     </div>
 
                     <div
-                        className="relative shrink-0"
-                        
-                    >
-                        <button type="button" className={mainButtonClass} onClick={() => setStatusFilterVisible(prev => !prev)} aria-expanded={statusFilterVisible}>
-                            <i className="bi bi-filter-square text-sm"></i>
-                        </button>
+    className="relative shrink-0"
+    onMouseEnter={() => setStatusFilterVisible(true)}
+    onMouseLeave={() => setStatusFilterVisible(false)}
+>
+    <button
+        type="button"
+        className={mainButtonClass}
+        aria-expanded={statusFilterVisible}
+    >
+        <i className="bi bi-filter-square text-sm"></i>
+    </button>
 
                         {statusFilterVisible && (
                             <div className="absolute top-full right-0 z-10 flex w-[180px] flex-col gap-2 rounded-lg border ring-1 ring-inset ring-[#E2E8F0] bg-white p-3 shadow-lg">

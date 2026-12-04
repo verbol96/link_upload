@@ -4,6 +4,7 @@ import { useDispatch } from 'react-redux';
 import { DescRow } from './DescRow';
 import { CopyToClipboard } from 'react-copy-to-clipboard';
 import { useMemo } from 'react';
+import { OrderFilesMenu } from './OrderFilesMenu';
 
 // ============ ПОДСВЕТКА ПО date_sent ============
 
@@ -49,19 +50,23 @@ export const TableRow = ({
     const photo = () => {
         return (order.photos || []).reduce((sum, el) => {
             if (el.paper === 'lustre') {
-                return sum + el.amount * el.copies + 'шт(' + el.format + ')ЛЮСТР ';
+                return sum + el.amount * el.copies +
+                    'шт(' + el.format + ')ЛЮСТР ';
             } else {
-                return sum + el.amount * el.copies + 'шт(' + el.format + ') ';
+                return sum + el.amount * el.copies +
+                    'шт(' + el.format + ') ';
             }
         }, '');
     };
 
-    const handleClick = (event) => {
+    const handleClick = event => {
         event.stopPropagation();
     };
 
     const PaymentWarning = () => {
-        const isErip = ['E1', 'R1', 'R2'].includes(order.typePost);
+        const isErip = ['E1', 'R1', 'R2'].includes(
+            order.typePost
+        );
 
         if (!isErip) {
             return (
@@ -86,9 +91,13 @@ export const TableRow = ({
         return (
             <span
                 className={`inline-flex w-[15px] h-[15px] items-center justify-center rounded-[3px] border-[1.5px] ${
-                    paymentClass[order.isPayment] || paymentClass.none
+                    paymentClass[order.isPayment] ||
+                    paymentClass.none
                 }`}
-                title={paymentTitle[order.isPayment] || paymentTitle.none}
+                title={
+                    paymentTitle[order.isPayment] ||
+                    paymentTitle.none
+                }
             >
                 <i className="bi bi-currency-dollar text-gray-700 text-[10px] leading-none" />
             </span>
@@ -127,20 +136,28 @@ export const TableRow = ({
         '#CBD5E1'
     ];
 
-    const ChangeStatus = (event) => {
+    const ChangeStatus = event => {
         $host.put(`api/order/updateStatus/${order.id}`, {
             status: event.target.value
         });
 
-        dispatch(updateOrderStatus(order.id, event.target.value));
+        dispatch(
+            updateOrderStatus(order.id, event.target.value)
+        );
     };
 
-    const formatPhoneNumber = (phoneNumberString) => {
-        const cleaned = String(phoneNumberString || '').replace(/\D/g, '');
-        const match = cleaned.match(/^375(\d{2})(\d{3})(\d{2})(\d{2})$/);
+    const formatPhoneNumber = phoneNumberString => {
+        const cleaned = String(
+            phoneNumberString || ''
+        ).replace(/\D/g, '');
+
+        const match = cleaned.match(
+            /^375(\d{2})(\d{3})(\d{2})(\d{2})$/
+        );
 
         if (match) {
-            return '+375 (' + match[1] + ') ' + match[2] + '-' + match[3] + '-' + match[4];
+            return '+375 (' + match[1] + ') ' +
+                match[2] + '-' + match[3] + '-' + match[4];
         }
 
         return 'неверный номер';
@@ -171,7 +188,9 @@ export const TableRow = ({
     };
 
     const hasDuplicate = useMemo(() => {
-        const ACTIVE_STATUSES = [0, 1, 2, 3, 4, 7, 8];
+        const ACTIVE_STATUSES = [
+            0, 1, 2, 3, 4, 7, 8
+        ];
 
         const activeOrders = orders.filter(el =>
             ACTIVE_STATUSES.includes(el.status)
@@ -189,7 +208,8 @@ export const TableRow = ({
         ? String(orderNumber % 1000)
         : '—';
 
-    const displayOrderNumber = `${order.typePost?.[0] || ''}${shortNumber}`;
+    const displayOrderNumber =
+        `${order.typePost?.[0] || ''}${shortNumber}`;
 
     const isSelected = selectedOrder === order.id;
     const isCollapsed = order.id === collapsedOrderId;
@@ -197,9 +217,12 @@ export const TableRow = ({
     return (
         <div
             style={{
-                ...([7, 8].includes(Number(order.status)) && !isSelected
-                    ? { opacity: 0.45 }
-                    : {})
+                ...(
+                    [7, 8].includes(Number(order.status)) &&
+                    !isSelected
+                        ? { opacity: 0.45 }
+                        : {}
+                )
             }}
             className={`w-full min-w-0 rounded-md overflow-hidden border-b max-md:border bg-white text-[13px] transition-colors duration-150 ${
                 isSelected
@@ -215,25 +238,46 @@ export const TableRow = ({
                     userSelect: 'none',
                     WebkitUserSelect: 'none'
                 }}
-                onClick={() => { if (window.matchMedia('(max-width: 767px)').matches) handleDetailsClick(order.id); }}
-                onDoubleClick={() => { if (window.matchMedia('(min-width: 768px)').matches) handleDetailsClick(order.id); }}
+                onClick={() => {
+                    if (
+                        window.matchMedia(
+                            '(max-width: 767px)'
+                        ).matches
+                    ) {
+                        handleDetailsClick(order.id);
+                    }
+                }}
+                onDoubleClick={() => {
+                    if (
+                        window.matchMedia(
+                            '(min-width: 768px)'
+                        ).matches
+                    ) {
+                        handleDetailsClick(order.id);
+                    }
+                }}
                 className={`
                     grid w-full min-w-0
-                    md:grid-cols-[30px_110px_22px_60px_minmax(0,4fr)_minmax(0,6fr)_30px_25px_70px_30px_90px]
-                    min-[1200px]:grid-cols-[40px_120px_22px_70px_minmax(0,4fr)_165px_minmax(0,6fr)_40px_40px_80px_40px_90px]
-                    grid-cols-[20px_48px_minmax(0,1fr)_78px] max-md:gap-y-1
+                    md:grid-cols-[30px_110px_22px_60px_minmax(0,4fr)_minmax(0,6fr)_30px_25px_70px_30px_90px_30px]
+                    min-[1200px]:grid-cols-[40px_120px_22px_70px_minmax(0,4fr)_165px_minmax(0,6fr)_40px_40px_80px_40px_90px_30px]
+                    grid-cols-[20px_48px_minmax(0,1fr)_78px]
+                    max-md:gap-y-1
                     items-center px-[3px] pl-[10px] py-[3px]
                     transition-colors
-                    ${isSelected
-                        ? 'md:bg-[#8DA5BD] '
-                        : 'md:hover:bg-[#E9EEF3]'
+                    ${
+                        isSelected
+                            ? 'md:bg-[#8DA5BD]'
+                            : 'md:hover:bg-[#E9EEF3]'
                     }
                 `}
             >
                 {/* Источник заказа */}
 
                 <div
-                    onClick={e => { e.stopPropagation(); handleDetailsClick(order.id); }}
+                    onClick={e => {
+                        e.stopPropagation();
+                        handleDetailsClick(order.id);
+                    }}
                     className="text-[12px] px-[5px] flex items-center justify-center max-md:px-[2px] max-md:col-start-1 max-md:row-start-1 text-[#274C77]"
                 >
                     {ShowOrigin()}
@@ -242,8 +286,13 @@ export const TableRow = ({
                 {/* Дата заказа */}
 
                 <div className="text-[12px] text-black px-[10px] whitespace-nowrap max-md:px-[2px] max-md:text-center max-md:col-span-2 max-md:col-start-1 max-md:row-start-2 max-md:text-[9px]">
-                    <span className="hidden md:inline">{ShowData()}</span>
-                    <span className="md:hidden">{ShowData(true)}</span>
+                    <span className="hidden md:inline">
+                        {ShowData()}
+                    </span>
+
+                    <span className="md:hidden">
+                        {ShowData(true)}
+                    </span>
                 </div>
 
                 {/* Индикатор статуса */}
@@ -267,7 +316,9 @@ export const TableRow = ({
                     <span
                         className="h-[10px] w-[10px] rounded-full border-none"
                         style={{
-                            backgroundColor: ColorBG[Number(order.status)] || ColorBG[0]
+                            backgroundColor:
+                                ColorBG[Number(order.status)] ||
+                                ColorBG[0]
                         }}
                     />
                 </div>
@@ -278,12 +329,16 @@ export const TableRow = ({
                     text={`${displayOrderNumber} ${order?.user?.FIO?.split(' ')?.[0] || ''}`.trim()}
                 >
                     <div
-                        className={`text-[12px] font-semibold px-[5px] rounded-md flex justify-center whitespace-nowrap cursor-pointer max-md:px-[2px] max-md:text-center max-md:col-start-2 max-md:row-start-1 ${
-                            isSelected
-                                ? 'bg-[#EFF4F8]'
-                                : 'bg-[#EFF4F8]'
-                        }`}
-                        onClick={e => { if (window.matchMedia('(min-width: 768px)').matches) e.stopPropagation(); }}
+                        className="text-[12px] font-semibold px-[5px] rounded-md flex justify-center whitespace-nowrap cursor-pointer max-md:px-[2px] max-md:text-center max-md:col-start-2 max-md:row-start-1 bg-[#EFF4F8]"
+                        onClick={e => {
+                            if (
+                                window.matchMedia(
+                                    '(min-width: 768px)'
+                                ).matches
+                            ) {
+                                e.stopPropagation();
+                            }
+                        }}
                         style={{
                             color: getDateSentColor(order)
                         }}
@@ -354,7 +409,10 @@ export const TableRow = ({
                 {/* Стоимость */}
 
                 <div className="min-w-0 truncate text-[12px] px-[6px] text-left max-md:px-[2px] max-md:col-start-4 max-md:row-start-1 max-md:text-center">
-                    {(Number(order.price) + Number(order.price_deliver)).toFixed(2)}р
+                    {(
+                        Number(order.price) +
+                        Number(order.price_deliver)
+                    ).toFixed(2)}р
                 </div>
 
                 {/* Оплата */}
@@ -370,7 +428,9 @@ export const TableRow = ({
                     onClick={e => e.stopPropagation()}
                     onDoubleClick={e => e.stopPropagation()}
                     style={{
-                        backgroundColor: ColorBG[Number(order.status)] || ColorBG[0]
+                        backgroundColor:
+                            ColorBG[Number(order.status)] ||
+                            ColorBG[0]
                     }}
                     value={order.status}
                     onChange={ChangeStatus}
@@ -385,6 +445,14 @@ export const TableRow = ({
                     <option value="7">в ожидании</option>
                     <option value="8">ошибка</option>
                 </select>
+
+                {/* Меню файлов — только компьютер */}
+
+               <OrderFilesMenu
+    key={order.id}
+    order={order}
+    isSelected={isSelected}
+/>
             </div>
 
             {isSelected && (

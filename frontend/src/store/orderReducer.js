@@ -9,6 +9,7 @@ const UPDATE_SMS_ADD = 'UPDATE_SMS_ADD'
 const UPDATE_SMS_SEND = 'UPDATE_SMS_SEND'
 const UPDATE_SMS_ERROR = 'UPDATE_SMS_ERROR'
 const UPDATE_SMS_PAY = 'UPDATE_SMS_PAY'
+const UPDATE_FOLDER_DOWNLOAD = 'UPDATE_FOLDER_DOWNLOAD';
 
 const defaultState = {
     settings: [],
@@ -23,14 +24,33 @@ export const orderReducer = (state = defaultState, action) =>{
         case 'closeLeftMenu': return {...state, leftMenu: false}
 
         case UPDATE_ORDER_STATUS:
-            const updatedOrders = state.order.map(el => {
-                
-                if (el.id === action.payload.orderId) {
-                return { ...el, status: action.payload.newStatus };
-                }
-                return el;
-            });
-            return { ...state, order: updatedOrders };
+                    const updatedOrders = state.order.map(el => {
+                        
+                        if (el.id === action.payload.orderId) {
+                        return { ...el, status: action.payload.newStatus };
+                        }
+                        return el;
+                    });
+                    return { ...state, order: updatedOrders };
+
+                    case UPDATE_FOLDER_DOWNLOAD:
+            return {
+                ...state,
+                order: state.order.map(el => {
+                    if (
+                        el.id !== action.payload.orderId ||
+                        !el.folder
+                    ) return el;
+
+                    return {
+                        ...el,
+                        folder: {
+                            ...el.folder,
+                            isDownload: action.payload.isDownload
+                        }
+                    };
+                })
+            };
 
         case SAVE_ORDERS: 
             return {...state, order: action.payload}
@@ -145,3 +165,7 @@ export const updateSmsSend  = (id) =>({type: 'UPDATE_SMS_SEND', payload: id})
 export const updateSmsError  = (id) =>({type: 'UPDATE_SMS_ERROR', payload: id})
 export const updateSmsPay  = (id) =>({type: 'UPDATE_SMS_PAY', payload: id})
   
+export const updateFolderDownload = (orderId, isDownload) => ({
+    type: UPDATE_FOLDER_DOWNLOAD,
+    payload: { orderId, isDownload }
+});

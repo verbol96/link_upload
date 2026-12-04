@@ -23,9 +23,11 @@ import { EditorFolder } from './EditorFolder';
 
 import {
     saveBlob,
-    getRenderError
+    getRenderError,
+    getFormatName
 } from './editorUtils';
 
+import { $host } from '../../http';
 
 export const EditorOrder = ({ orderId }) => {
 
@@ -62,7 +64,17 @@ export const EditorOrder = ({ orderId }) => {
     // Редакторы отдельных папок
 
     const editorsRef = useRef({});
+useEffect(() => {
+    const previousTitle = document.title;
 
+    document.title = order?.name
+        ? order.name
+        : 'Кадрирование';
+
+    return () => {
+        document.title = previousTitle;
+    };
+}, [order?.name]);
 
     // Загрузка заказа
 
@@ -205,7 +217,23 @@ export const EditorOrder = ({ orderId }) => {
             );
         });
     };
+const updateFormat = (id, format) => {
+    const formatName = format ? getFormatName(format) : '';
 
+    setFolders(previous => {
+        const folder = previous.find(item => item.id === id);
+
+        if (!folder || folder.formatName === formatName) {
+            return previous;
+        }
+
+        return previous.map(item =>
+            item.id === id
+                ? { ...item, formatName }
+                : item
+        );
+    });
+};
 
     // Общее количество фотографий
 
@@ -417,6 +445,32 @@ export const EditorOrder = ({ orderId }) => {
                 `${order.name}.zip`
             );
 
+            try {
+    const { data } = await $host.put(
+        `api/order/markProcessed/${order.id}`
+    );
+
+    if (data.orderId) {
+        localStorage.setItem(
+            'link:order-status-changed',
+            JSON.stringify({
+                orderId: data.orderId,
+                status: data.status,
+                updated: data.updated,
+                isDownload: true,
+                timestamp: Date.now()
+            })
+        );
+    }
+
+} catch (error) {
+    console.error('Ошибка обновления заказа:', error);
+
+    alert(
+        'Архив подготовлен, но не удалось обновить заказ.'
+    );
+}
+
 
             // Уведомление об успешной подготовке
 
@@ -599,6 +653,47 @@ export const EditorOrder = ({ orderId }) => {
 
                 </div>
 
+{/* Примечание клиента */}
+
+<div className="
+    relative group shrink-0
+    flex items-center justify-center
+    pr-4 h-9
+    border-r border-slate-200
+">
+
+    <i className={`bi bi-info-circle text-[18px] ${
+        order.other?.trim()
+            ? 'text-[#274C77] cursor-help'
+            : 'text-slate-300'
+    }`} />
+
+    {order.other?.trim() && (
+        <div className="
+            hidden group-hover:block
+            absolute top-full left-0 mt-2
+            z-[100] w-[280px]
+            rounded-lg border border-slate-200
+            bg-white p-3 shadow-lg
+            pointer-events-none
+        ">
+            <div className="
+                text-[11px] font-medium
+                text-slate-400 mb-1.5
+            ">
+                Примечание клиента
+            </div>
+
+            <div className="
+                text-[13px] text-slate-700
+                whitespace-pre-wrap break-words
+            ">
+                {order.other}
+            </div>
+        </div>
+    )}
+
+</div>
 
                 {/* Папки заказа */}
 
@@ -618,68 +713,60 @@ export const EditorOrder = ({ orderId }) => {
 
                         return (
 
-                            <button
-                                key={folder.id}
-                                type="button"
+<button
+    key={folder.id}
+    type="button"
+    title={folder.name}
+    onClick={() => selectFolder(folder.id)}
+    disabled={downloading || downloadSuccess}
+    className={`
+        h-9 shrink-0
+        flex items-center gap-2
+        px-3 rounded-lg
+        text-xs whitespace-nowrap
+        transition-colors
+        disabled:cursor-default
+        ${
+            active
+                ? 'bg-[#274C77] text-white'
+                : 'bg-[#E7ECF0] text-slate-600 hover:bg-slate-200'
+        }
+    `}
+>
+    <i className={`bi text-[18px] ${
+        active
+            ? 'bi-folder2-open'
+            : 'bi-folder2'
+    }`} />
 
-                                onClick={() =>
-                                    selectFolder(folder.id)
-                                }
+<span className="font-medium">
+    {({
+        holst: 'h-',
+        magnit: 'm-',
+        poster: 'p-'
+    }[folder.type] || '') + (
+        folder.formatName ||
+        folder.format ||
+        folder.name.split('_')[0]
+    )}
+</span>
 
-                                disabled={
-                                    downloading ||
-                                    downloadSuccess
-                                }
-
-                                className={`
-                                    h-8 shrink-0
-                                    flex items-center gap-2
-                                    px-3 rounded-md
-                                    text-xs whitespace-nowrap
-                                    transition-colors
-                                    disabled:cursor-default
-                                    ${
-                                        active
-                                            ? 'bg-[#274C77] text-white'
-                                            : 'bg-slate-200/70 text-slate-600 hover:bg-slate-200'
-                                    }
-                                `}
-                            >
-
-                                <i className={`bi ${
-                                    folder.original
-                                        ? 'bi-folder'
-                                        : ready
-                                            ? 'bi-check-circle'
-                                            : 'bi-crop'
-                                }`} />
-
-                                <span className="
-                                    max-w-[160px]
-                                    truncate
-                                ">
-
-                                    {folder.name}
-
-                                </span>
-
-                                <span className={`
-                                    tabular-nums
-                                    ${
-                                        active
-                                            ? 'text-white/70'
-                                            : 'text-slate-400'
-                                    }
-                                `}>
-
-                                    {folder.original
-                                        ? folder.count
-                                        : `${folder.ready}/${folder.count}`
-                                    }
-
-                                </span>
-
-                            </button>
+    <span className={`
+        text-[11px] tabular-nums
+        ${
+            active
+                ? 'text-white/70'
+                : ready
+                    ? 'text-green-600'
+                    : 'text-slate-400'
+        }
+    `}>
+        {folder.original
+            ? folder.count
+            : `${folder.ready}/${folder.count}`
+        }
+    </span>
+</button>
 
                         );
                     })}
@@ -844,7 +931,7 @@ export const EditorOrder = ({ orderId }) => {
                             >
 
                                 <EditorFolder
-
+initialFormat={folder.format}
                                     embedded
 
                                     folderId={folder.id}
@@ -868,6 +955,10 @@ export const EditorOrder = ({ orderId }) => {
                                         downloading ||
                                         downloadSuccess
                                     }
+
+                                    onFormatChange={format =>
+    updateFormat(folder.id, format)
+}
 
                                     registerEditor={api => {
 

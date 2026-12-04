@@ -18,6 +18,20 @@ export const DEFAULT_FORMAT = {
     isShow: true
 };
 
+export const findEditorFormat = (formats, name) => {
+    const normalize = value =>
+        String(value || '')
+            .replace(/\s/g, '')
+            .replace(/[х×]/gi, 'x')
+            .toLowerCase();
+
+    if (!name) return null;
+
+    return formats.find(item =>
+        normalize(item.name) === normalize(name)
+    ) || null;
+};
+
 // Загрузка форматов из базы
 
 export const loadEditorFormats = async () => {

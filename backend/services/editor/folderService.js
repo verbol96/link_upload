@@ -1,10 +1,13 @@
 const fs = require('fs/promises');
 const path = require('path');
 const sharp = require('sharp');
+const { Op } = require('sequelize');
 
 const {
     File,
-    SettingEditor
+    SettingEditor,
+    Order,
+    Photo
 } = require('../../models/models');
 
 const { prepareImage } = require('./imageService');
@@ -191,21 +194,42 @@ const getOrderFolders = async orderId => {
 
     const result = [];
 
-    for (const folder of folders) {
-        const data = await getFolder(folder.id);
+for (const folder of folders) {
+    const data = await getFolder(folder.id);
 
-        result.push({
-            id: folder.id,
-            name: folder.name,
-            photos: data.photos,
-            count: data.photos.length
-        });
-    }
+    const file = await File.findOne({
+        where: {
+            parent: folder.id,
+            type: { [Op.ne]: 'dir' },
+            photoId: { [Op.ne]: null }
+        },
+        attributes: ['photoId']
+    });
+
+    const product = file?.photoId
+        ? await Photo.findByPk(file.photoId)
+        : null;
+
+result.push({
+    id: folder.id,
+    name: folder.name,
+    type: product?.type || null,
+    format: product?.format || null,
+    photos: data.photos,
+    count: data.photos.length
+});
+}
+
+    const linkedOrder = await Order.findOne({
+    where: { main_dir_id: order.id },
+    attributes: ['other']
+});
 
     return {
         id: order.id,
         name: order.name,
         folders: result,
+        other: linkedOrder?.other || '',
         count: result.reduce(
             (sum, folder) => sum + folder.count,
             0

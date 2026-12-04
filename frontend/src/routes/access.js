@@ -11,7 +11,6 @@ export const MENU_GROUPS = [
         items: [
             { label: 'Заказы',   path: '/table',    icon: 'bi-receipt' },
             { label: 'Редактор', path: '/redactor', icon: 'bi-crop' },
-            { label: 'Редактор AI',       path: '/EditorAI', icon: 'bi-crop' },
             { label: 'Клиенты',  path: '/users',    icon: 'bi-people' },
             { label: 'Файлы',    path: '/cloud',    icon: 'bi-folder2-open' },
         ],
@@ -46,6 +45,8 @@ export const MENU_GROUPS = [
             { label: 'Статистика',      path: '/statistic', icon: 'bi-bar-chart' },
             { label: 'Инструменты',     path: '/tools', icon: 'bi-tools' },
             { label: 'Настройки',       path: '/setting', icon: 'bi-gear' },
+
+            { label: 'Редактор AI',       path: '/EditorAI', icon: 'bi-crop' },
         ],
     },
 ];

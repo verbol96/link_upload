@@ -36,7 +36,7 @@ import {
     saveBlob,
     getFormatName,
     analyzeOptimizedPhoto,
-    getRenderError
+    getRenderError,
 } from './editorUtils';
 
 import { exportPrintPhotos } from './editorPrint';
@@ -148,8 +148,10 @@ export const EditorFolder = ({
     original = false,
     onOriginalChange,
     registerEditor,
-    onReadyChange
-} = {}) => {
+    onReadyChange,
+    onFormatChange,
+    initialFormat = null
+}) => {
 
     const folderId = externalFolderId ||
         new URLSearchParams(
@@ -188,6 +190,8 @@ export const EditorFolder = ({
 
     const [format, setFormat] =
         useState(DEFAULT_FORMAT);
+
+
 
     const [formatsLoading, setFormatsLoading] =
         useState(true);
@@ -240,6 +244,8 @@ export const EditorFolder = ({
     const workerRef = useRef(false);
     const mountedRef = useRef(true);
     const urlsRef = useRef(new Set());
+
+
 
     const formatRef = useRef(format);
 
@@ -348,12 +354,13 @@ export const EditorFolder = ({
                 if (cancelled) return;
 
                 const current = formatRef.current;
+               
 
-                const nextFormat = formatsReload
-                    ? data.formats.find(
-                        item => item.id === current.id
-                    ) || data.defaultFormat
-                    : data.defaultFormat;
+const nextFormat = formatsReload
+    ? data.formats.find(
+        item => item.id === current.id
+    ) || data.defaultFormat
+    : data.defaultFormat;
 
                 const changed = hasFormatChanged(
                     current,
@@ -411,7 +418,7 @@ export const EditorFolder = ({
             cancelled = true;
         };
 
-    }, [formatsReload]);
+}, [formatsReload]);
 
 
     // Открытие оригинальной модалки настроек
@@ -726,12 +733,8 @@ export const EditorFolder = ({
 
                     ...target,
 
-                    allowWhiteBorders:
-                        nextPhoto.allowWhiteBorders,
-
-                    preservePersons:
-                        nextPhoto.allowWhiteBorders &&
-                        nextPhoto.preservePersons
+allowWhiteBorders: true,
+preservePersons: nextPhoto.preservePersons
 
                 });
 
@@ -826,25 +829,26 @@ export const EditorFolder = ({
 
     // Изменение размера печати
 
-    const changeFormat = value => {
+const changeFormat = value => {
+    if (
+        !value ||
+        value.id === format.id ||
+        busy ||
+        paused ||
+        original
+    ) return;
 
-        if (
-            !value ||
-            value.id === format.id ||
-            busy ||
-            paused ||
-            original
-        ) return;
+    setFormat(value);
+    onFormatChange?.(value);
 
-        setFormat(value);
-        setRenderError('');
+    setRenderError('');
 
-        setPhotos(previous =>
-            previous.map(photo =>
-                resetCrop(photo)
-            )
-        );
-    };
+    setPhotos(previous =>
+        previous.map(photo =>
+            resetCrop(photo)
+        )
+    );
+};
 
 
     // Формат скачивания
@@ -956,76 +960,91 @@ export const EditorFolder = ({
 
     // Белые поля
 
-    const changeWhiteBorders = useCallback(() => {
+const changeWhiteBorders = useCallback(() => {
+    if (
+        busy ||
+        original ||
+        paused ||
+        cropLoading ||
+        !activePhoto ||
+        !result ||
+        !activeCrop
+    ) return;
 
-        if (
-            busy ||
-            original ||
-            paused ||
-            cropLoading ||
-            !activePhoto ||
-            !result ||
-            !activeCrop
-        ) return;
-
-        const fitCrop = getFitCrop(
-            result,
-            format,
-            activePhoto.orientation || 'auto'
-        );
-
-        const isFitted =
-            activePhoto.cropMode === 'manual' &&
-            Math.abs(activeCrop.width - fitCrop.width) < 1 &&
-            Math.abs(activeCrop.height - fitCrop.height) < 1 &&
-            Math.abs(activeCrop.x - fitCrop.x) < 1 &&
-            Math.abs(activeCrop.y - fitCrop.y) < 1;
-
-        setRenderError('');
-
-        // Повторное нажатие — автоматический кадр
-        // без белых полей
-
-        if (isFitted) {
-
-            updatePhoto(
-                activeId,
-                photo =>
-                    resetCrop(photo, {
-                        allowWhiteBorders: false,
-                        preservePersons: false
-                    })
-            );
-
-            return;
-        }
-
-        // Первое нажатие — моментальное вписывание
-
-        updatePhoto(
-            activeId,
-            photo => ({
-                allowWhiteBorders: true,
-                manualCrop: fitCrop,
-                cropMode: 'manual',
-                status: 'ready',
-                error: '',
-                revision: photo.revision + 1
-            })
-        );
-
-    }, [
-        busy,
-        original,
-        paused,
-        cropLoading,
-        activePhoto,
+    const fitCrop = getFitCrop(
         result,
-        activeCrop,
         format,
-        activeId,
-        updatePhoto
-    ]);
+        activePhoto.orientation || 'auto'
+    );
+
+    const hasWhiteBorders =
+        activeCrop.x < -0.5 ||
+        activeCrop.y < -0.5 ||
+        activeCrop.x + activeCrop.width > result.width + 0.5 ||
+        activeCrop.y + activeCrop.height > result.height + 0.5;
+
+    let nextCrop = fitCrop;
+
+    // Если поля уже есть — убираем их вручную
+    if (hasWhiteBorders) {
+        const ratio = activeCrop.width / activeCrop.height;
+
+        const width = Math.min(
+            result.width,
+            result.height * ratio
+        );
+
+        const height = width / ratio;
+
+        const centerX =
+            activeCrop.x + activeCrop.width / 2;
+
+        const centerY =
+            activeCrop.y + activeCrop.height / 2;
+
+        nextCrop = {
+            x: Math.max(
+                0,
+                Math.min(
+                    centerX - width / 2,
+                    result.width - width
+                )
+            ),
+            y: Math.max(
+                0,
+                Math.min(
+                    centerY - height / 2,
+                    result.height - height
+                )
+            ),
+            width,
+            height
+        };
+    }
+
+    setRenderError('');
+
+    updatePhoto(activeId, photo => ({
+        allowWhiteBorders: true,
+        manualCrop: nextCrop,
+        cropMode: 'manual',
+        status: 'ready',
+        error: '',
+        revision: photo.revision + 1
+    }));
+
+}, [
+    busy,
+    original,
+    paused,
+    cropLoading,
+    activePhoto,
+    result,
+    activeCrop,
+    format,
+    activeId,
+    updatePhoto
+]);
 
 
     // Выбор фотографии
