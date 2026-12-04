@@ -144,7 +144,7 @@ const renderImage = async (input, crop) => {
     return image
         .toColourspace('srgb')
         .jpeg({
-            quality: 100,
+            quality: 92,
             chromaSubsampling: '4:4:4'
         })
         .toBuffer();

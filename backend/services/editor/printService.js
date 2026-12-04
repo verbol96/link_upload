@@ -86,7 +86,7 @@ const encodeImage = (image, outputFormat = 'jpeg') => {
     }
 
     return image.jpeg({
-        quality: 100,
+        quality: 92,
         chromaSubsampling: '4:4:4'
     }).toBuffer();
 };
