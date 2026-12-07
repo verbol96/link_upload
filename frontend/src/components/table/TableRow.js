@@ -3,7 +3,7 @@ import { updateOrderStatus } from '../../store/orderReducer';
 import { useDispatch } from 'react-redux';
 import { DescRow } from './DescRow';
 import { CopyToClipboard } from 'react-copy-to-clipboard';
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { OrderFilesMenu } from './OrderFilesMenu';
 
 // ============ ПОДСВЕТКА ПО date_sent ============
@@ -46,6 +46,7 @@ export const TableRow = ({
     descRowRef
 }) => {
     const dispatch = useDispatch();
+    const [filesMenuOpen, setFilesMenuOpen] = React.useState(false);
 
     const photo = () => {
         return (order.photos || []).reduce((sum, el) => {
@@ -229,7 +230,7 @@ export const TableRow = ({
                     ? 'mt-[20px] mb-[20px] border-[2px] border-[#8DA5BD] text-black ring-1 ring-[#7890A8]/30 shadow-sm'
                     : isCollapsed
                         ? 'mb-[3px] max-md:mb-[5px] border-[#B9C9D9] bg-[#F0F5F9]'
-                        : 'mb-[3px] max-md:mb-[5px] border-[#E2E8F0] hover:border-[#C6D2DF] hover:bg-[#F8FAFC]'
+                        : `mb-[3px] max-md:mb-[5px] border-[#E2E8F0] hover:border-[#C6D2DF] hover:bg-[#F8FAFC] ${filesMenuOpen ? 'border-[#C6D2DF] bg-[#F8FAFC]' : ''}`
             }`}
             onClick={handleClick}
         >
@@ -267,7 +268,9 @@ export const TableRow = ({
                     ${
                         isSelected
                             ? 'md:bg-[#8DA5BD]'
-                            : 'md:hover:bg-[#E9EEF3]'
+                            : filesMenuOpen
+                                ? 'md:bg-[#E9EEF3]'
+                                : 'md:hover:bg-[#E9EEF3]'
                     }
                 `}
             >
@@ -452,6 +455,7 @@ export const TableRow = ({
     key={order.id}
     order={order}
     isSelected={isSelected}
+    onOpenChange={setFilesMenuOpen}
 />
             </div>
 

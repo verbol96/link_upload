@@ -11,12 +11,14 @@ import {
 
 import {
     useStoredPreview,
+    loadStoredPreview,
     PhotoUpload
 } from './EditorThumbnails';
 
 import { EditorToolbar } from './EditorToolbar';
 
 export const EditorPreview = ({
+    photos = [],
     activePhoto,
     activeCrop,
     format,
@@ -66,6 +68,22 @@ export const EditorPreview = ({
     const preview = activePhoto?.source === 'server'
         ? storedPreview
         : activePhoto?.preview;
+
+    useEffect(() => {
+        if (!storedPreview || paused) return;
+        const index = photos.findIndex(photo => photo.id === activePhoto?.id);
+        let cancelled = false;
+        const preload = async () => {
+            for (const photo of photos.slice(index + 1, index + 4)) {
+                if (cancelled) break;
+                if (photo.source === 'server') {
+                    try { await loadStoredPreview(photo.id); } catch (error) { /* Повторим при выборе фото. */ }
+                }
+            }
+        };
+        preload();
+        return () => { cancelled = true; };
+    }, [storedPreview, activePhoto?.id, photos, paused]);
 
     const allowWhiteBorders =
         activePhoto?.allowWhiteBorders !== false;
@@ -210,67 +228,22 @@ export const EditorPreview = ({
         onManualCrop?.(nextCrop);
     };
 
-    // Общая область фотографии и рамки
-
-    const stageLeft = original
-        ? 0
-        : Math.min(0, crop.x);
-
-    const stageTop = original
-        ? 0
-        : Math.min(0, crop.y);
-
-    const stageRight = original
-        ? imageWidth
-        : Math.max(
-            imageWidth,
-            crop.x + crop.width
-        );
-
-    const stageBottom = original
-        ? imageHeight
-        : Math.max(
-            imageHeight,
-            crop.y + crop.height
-        );
-
-    const stageWidth =
-        stageRight - stageLeft;
-
-    const stageHeight =
-        stageBottom - stageTop;
-
-const stageScale = Math.max(
-    0.001,
-    Math.min(
-        Math.max(1, area.width - 200) / stageWidth,
-        Math.max(1, area.height - 100) / stageHeight
-    )
-);
-
-    const photoLeft =
-        -stageLeft * stageScale;
-
-    const photoTop =
-        -stageTop * stageScale;
-
-    const photoWidth =
-        imageWidth * stageScale;
-
-    const photoHeight =
-        imageHeight * stageScale;
-
-    const cropLeft =
-        (crop.x - stageLeft) * stageScale;
-
-    const cropTop =
-        (crop.y - stageTop) * stageScale;
-
-    const cropWidth =
-        crop.width * stageScale;
-
-    const cropHeight =
-        crop.height * stageScale;
+    // Кадр закреплён в центре рабочей области; фото перемещается под ним.
+    const stageWidth = Math.max(1, area.width - 160);
+    const stageHeight = Math.max(1, area.height - 80);
+    const frameRatio = crop.width / crop.height;
+    const frameWidth = Math.min(stageWidth * 0.85, stageHeight * 0.85 * frameRatio);
+    const stageScale = Math.max(0.001, frameWidth / crop.width);
+    const cropWidth = crop.width * stageScale;
+    const cropHeight = crop.height * stageScale;
+    const viewportWidth = stageWidth;
+    const viewportHeight = stageHeight;
+    const cropLeft = (viewportWidth - cropWidth) / 2;
+    const cropTop = (viewportHeight - cropHeight) / 2;
+    const photoLeft = cropLeft - crop.x * stageScale;
+    const photoTop = cropTop - crop.y * stageScale;
+    const photoWidth = imageWidth * stageScale;
+    const photoHeight = imageHeight * stageScale;
 
     // Пересечение фотографии и кадра
 
@@ -394,8 +367,8 @@ const stageScale = Math.max(
         onManualCrop?.(
             constrainCrop({
                 ...drag.crop,
-                x: drag.crop.x + deltaX,
-                y: drag.crop.y + deltaY
+                x: drag.crop.x - deltaX,
+                y: drag.crop.y - deltaY
             })
         );
     };
@@ -685,14 +658,14 @@ const stageScale = Math.max(
                                 className="
                                     relative
                                     shrink-0
-                                    select-none
+                                    select-none overflow-hidden
                                 "
                                 style={{
                                     width:
-                                        stageWidth * stageScale,
+                                        viewportWidth,
 
                                     height:
-                                        stageHeight * stageScale,
+                                        viewportHeight,
 
                                     touchAction: 'none',
 
@@ -1017,7 +990,7 @@ const stageScale = Math.max(
         z-50
     "
     style={{
-        left: `calc(50% + ${stageWidth * stageScale / 2 + 100}px)`
+        left: `calc(50% + ${cropWidth / 2 + 100}px)`
     }}
 >
 

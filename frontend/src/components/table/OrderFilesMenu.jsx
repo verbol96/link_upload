@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { downloadFiles } from '../../http/cloudApi';
+import { downloadFiles, setFileDownloadStatus } from '../../http/cloudApi';
 
 const formatSize = value => {
     const size = Number(value) || 0;
@@ -42,12 +42,13 @@ const MenuButton = ({
     </button>
 );
 
-export const OrderFilesMenu = ({ order, isSelected }) => {
+export const OrderFilesMenu = ({ order, isSelected, onOpenChange }) => {
     const folder = order.folder;
 
     const [open, setOpen] = useState(false);
     const [position, setPosition] = useState({});
     const [downloading, setDownloading] = useState(false);
+    const [updatingStatus, setUpdatingStatus] = useState(false);
     const [progress, setProgress] = useState('');
     const [isDownloaded, setIsDownloaded] = useState(
         Boolean(folder?.isDownload)
@@ -56,6 +57,21 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
     const buttonRef = useRef(null);
     const menuRef = useRef(null);
     const downloadLock = useRef(false);
+
+    useEffect(() => {
+        const closeOtherMenu = event => {
+            if (event.detail !== order.id) {
+                setOpen(false);
+            }
+        };
+
+        window.addEventListener('link:order-files-menu-open', closeOtherMenu);
+        return () => window.removeEventListener('link:order-files-menu-open', closeOtherMenu);
+    }, [order.id]);
+
+    useEffect(() => {
+        onOpenChange(open);
+    }, [open, onOpenChange]);
 
     useEffect(() => {
         setIsDownloaded(Boolean(folder?.isDownload));
@@ -110,24 +126,16 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
         };
     }, [open]);
 
-    const toggleMenu = event => {
-        event.stopPropagation();
-
+    const openMenu = () => {
         if (open) {
             setOpen(false);
             return;
         }
-
+        window.dispatchEvent(new CustomEvent('link:order-files-menu-open', { detail: order.id }));
         const rect = buttonRef.current.getBoundingClientRect();
         const width = 230;
 
-        const left = Math.max(
-            8,
-            Math.min(
-                rect.right - width,
-                window.innerWidth - width - 8
-            )
-        );
+        const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
 
         const openAbove =
             window.innerHeight - rect.bottom < 235 &&
@@ -204,18 +212,21 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
         }
     };
 
-    const openEditor = event => {
+    const toggleDownloadStatus = async event => {
         event.stopPropagation();
+        if (!folder?.id || updatingStatus || downloading) return;
 
-        if (!folder?.id) return;
-
-        window.open(
-            `/EditorAI?orderId=${encodeURIComponent(folder.id)}`,
-            '_blank',
-            'noopener,noreferrer'
-        );
-
-        setOpen(false);
+        setUpdatingStatus(true);
+        try {
+            const nextStatus = !isDownloaded;
+            await setFileDownloadStatus(folder.id, nextStatus);
+            setIsDownloaded(nextStatus);
+            window.dispatchEvent(new Event('link:cloud-files-changed'));
+        } catch (error) {
+            alert(error.message || 'Не удалось изменить статус скачивания');
+        } finally {
+            setUpdatingStatus(false);
+        }
     };
 
     const openFolder = event => {
@@ -243,18 +254,12 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
             <button
                 ref={buttonRef}
                 type="button"
-                onClick={toggleMenu}
+                onClick={event => {
+                    event.stopPropagation();
+                    openMenu();
+                }}
                 aria-label="Файлы заказа"
                 aria-expanded={open}
-                title={
-                    downloading
-                        ? progress
-                        : !folder
-                            ? 'Файлы отсутствуют'
-                            : isDownloaded
-                                ? 'Файлы скачаны'
-                                : 'Файлы не скачаны'
-                }
                 className={`
                     relative flex h-[24px] w-[24px]
                     items-center justify-center
@@ -264,7 +269,7 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
                     transition-colors
                     ${
     isSelected
-        ? '!border-0 !text-white'
+        ? isDownloaded ? '!border-0 !text-white' : '!border !border-white !text-white'
         : !folder
             ? '!border-0 text-[#CBD5E1]'
             : isDownloaded
@@ -303,31 +308,9 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
                     onClick={event => event.stopPropagation()}
                     onDoubleClick={event => event.stopPropagation()}
                 >
-                    {/* Информация о папке */}
-
                     <div className="px-2.5 pt-2 pb-2.5">
-
                         <div className="flex items-center justify-between gap-2">
-
-                            <div className="flex min-w-0 items-center gap-2">
-                                <i className="bi bi-folder text-[15px] text-[#7890A8]" />
-
-                                <span className="text-[12px] font-semibold text-[#334155]">
-                                    Файлы заказа
-                                </span>
-                            </div>
-
-                            <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#64748B]">
-                                {folder
-                                    ? formatSize(folder.size)
-                                    : '—'
-                                }
-                            </span>
-                        </div>
-
-                        {/* Статус скачивания */}
-
-                        <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                            <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
 
                             {!folder ? (
                                 <>
@@ -345,23 +328,30 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
                                         {progress}
                                     </span>
                                 </>
-                            ) : isDownloaded ? (
-                                <>
-                                    <i className="bi bi-check-circle text-[#56856B]" />
-
-                                    <span className="text-[#56856B]">
-                                        Скачано
-                                    </span>
-                                </>
                             ) : (
                                 <>
-                                    <i className="bi bi-circle text-[#94A3B8]" />
+                                    <button
+                                        type="button"
+                                        onClick={toggleDownloadStatus}
+                                        disabled={updatingStatus}
+                                        aria-label={isDownloaded ? 'Отметить как не скачано' : 'Отметить как скачано'}
+                                        title={isDownloaded ? 'Отметить как не скачано' : 'Отметить как скачано'}
+                                        className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-[#F0F3F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] disabled:opacity-40"
+                                    >
+                                        <i className={`bi ${isDownloaded ? 'bi-check-circle text-[#56856B]' : 'bi-circle text-[#94A3B8]'}`} />
+                                    </button>
 
-                                    <span className="text-[#64748B]">
-                                        Не скачано
+                                    <span className={isDownloaded ? 'text-[#56856B]' : 'text-[#64748B]'}>
+                                        {updatingStatus ? 'Сохранение...' : isDownloaded ? 'Скачано' : 'Не скачано'}
                                     </span>
                                 </>
                             )}
+                            </div>
+
+                            <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums text-[#64748B]">
+                                <i className="bi bi-folder text-[15px] text-[#7890A8]" />
+                                {folder ? formatSize(folder.size) : '—'}
+                            </span>
                         </div>
                     </div>
 
@@ -380,13 +370,17 @@ export const OrderFilesMenu = ({ order, isSelected }) => {
                         }
                     </MenuButton>
 
-                    <MenuButton
-                        icon="bi-crop"
-                        onClick={openEditor}
-                        disabled={!folder}
+                    <a
+                        href={folder ? `/EditorAI?orderId=${encodeURIComponent(folder.id)}` : undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={event => { event.stopPropagation(); setOpen(false); }}
+                        aria-disabled={!folder}
+                        className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12px] text-[#475569] transition-colors hover:bg-[#F0F3F5] hover:text-[#274C77] ${!folder ? 'pointer-events-none opacity-40' : ''}`}
                     >
-                        Кадрировать (AI)
-                    </MenuButton>
+                        <i className="bi bi-crop w-4 shrink-0 text-center text-[14px]" />
+                        <span>Кадрировать (AI)</span>
+                    </a>
 
                     <MenuButton
                         icon="bi-folder2-open"

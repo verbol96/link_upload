@@ -721,6 +721,9 @@ async getAll(req, res) {
 
         });
 
+        if (!user) {
+            return res.status(404).json({ message: 'Пользователь не найден' });
+        }
 
 
             const moscowOrders = user.orders.map(order => {

@@ -138,7 +138,7 @@ const getPreview = async (fileId, large = false) => {
     const { fullPath } = await getPhotoPath(fileId);
 
     const buffer = await prepareImage(fullPath);
-    const size = large ? 1600 : 200;
+    const size = large ? 1200 : 200;
 
     return sharp(buffer)
         .rotate()
@@ -151,7 +151,7 @@ const getPreview = async (fileId, large = false) => {
             withoutEnlargement: true
         })
         .jpeg({
-            quality: large ? 88 : 75
+            quality: large ? 82 : 75
         })
         .toBuffer();
 };

@@ -43,6 +43,7 @@ import { exportPrintPhotos } from './editorPrint';
 
 import { EditorPreview } from './EditorPreview';
 import { EditorSettings } from './EditorSettings';
+import { EditorOverview } from './EditorOverview';
 import { EditorThumbnails } from './EditorThumbnails';
 import ModalSettings from '../photoRedactor/ModalSettings';
 
@@ -207,6 +208,7 @@ export const EditorFolder = ({
 
     const [settingsShow, setSettingsShow] =
         useState(false);
+    const [overviewOpen, setOverviewOpen] = useState(false);
 
     const [settingsDB, setSettingsDB] =
         useState([]);
@@ -1648,6 +1650,7 @@ const changeWhiteBorders = useCallback(() => {
             ">
 
                 <EditorPreview
+                    photos={photos}
 
                     activePhoto={activePhoto}
                     activeCrop={activeCrop}
@@ -1718,6 +1721,7 @@ const changeWhiteBorders = useCallback(() => {
                 onClear={clearPhotos}
 
                 onDownloadAll={downloadAll}
+                onOverview={() => setOverviewOpen(true)}
 
                 onOutputFormatChange={
                     changeOutputFormat
@@ -1727,6 +1731,15 @@ const changeWhiteBorders = useCallback(() => {
 
 
             {/* Оригинальная модалка настроек форматов */}
+            <Dialog open={overviewOpen} onOpenChange={setOverviewOpen}>
+                <DialogContent className="flex max-h-[90vh] w-[95vw] max-w-[1400px] flex-col bg-[#F0F1F2]">
+                    <DialogHeader>
+                        <DialogTitle>Обзор кадров</DialogTitle>
+                        <DialogDescription>Выберите фото, чтобы перейти к кадрированию.</DialogDescription>
+                    </DialogHeader>
+                    <EditorOverview photos={photos} original={original} onSelect={id => { selectPhoto(id); setOverviewOpen(false); }} />
+                </DialogContent>
+            </Dialog>
 
             <Dialog
                 open={settingsShow}

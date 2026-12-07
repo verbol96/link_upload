@@ -2,69 +2,42 @@
 import { useState, useEffect, useRef } from 'react';
 import { getEditorPreview } from '../../http/editorApi';
 
-// Загрузка серверного предпросмотра
+// Общий кеш также объединяет одновременные запросы одного превью.
+const previewCache = new Map();
+const CACHE_LIMIT = 150;
 
-export const useStoredPreview = (
-    id,
-    size = 'small',
-    enabled = true
-) => {
+export const loadStoredPreview = (id, size = 'large') => {
+    const key = `${size}:${id}`;
+    if (previewCache.has(key)) return previewCache.get(key);
+    const request = getEditorPreview(id, size).then(url => {
+        if (previewCache.size > CACHE_LIMIT) {
+            const oldest = previewCache.keys().next().value;
+            const evicted = previewCache.get(oldest);
+            previewCache.delete(oldest);
+            evicted.then(value => URL.revokeObjectURL(value)).catch(() => {});
+        }
+        return url;
+    }).catch(error => {
+        previewCache.delete(key);
+        throw error;
+    });
+    previewCache.set(key, request);
+    return request;
+};
 
+export const useStoredPreview = (id, size = 'small', enabled = true) => {
     const [preview, setPreview] = useState(null);
-
     useEffect(() => {
-
-        setPreview(null);
-
         if (!id || !enabled) return;
-
         let cancelled = false;
-        let objectUrl = null;
-
-        const load = async () => {
-            try {
-                const url = await getEditorPreview(id, size);
-
-                if (cancelled) {
-                    URL.revokeObjectURL(url);
-                    return;
-                }
-
-                objectUrl = url;
-
-                setPreview({
-                    id,
-                    size,
-                    url
-                });
-
-            } catch (error) {
-                if (!cancelled) {
-                    console.error(
-                        'Ошибка загрузки предпросмотра:',
-                        error
-                    );
-                }
-            }
-        };
-
-        load();
-
-        return () => {
-            cancelled = true;
-
-            if (objectUrl) {
-                URL.revokeObjectURL(objectUrl);
-            }
-        };
-
+        loadStoredPreview(id, size).then(url => {
+            if (!cancelled) setPreview({ id, size, url });
+        }).catch(error => {
+            if (!cancelled) console.error('Ошибка загрузки предпросмотра:', error);
+        });
+        return () => { cancelled = true; };
     }, [id, size, enabled]);
-
-    return enabled &&
-        preview?.id === id &&
-        preview?.size === size
-        ? preview.url
-        : null;
+    return enabled && preview?.id === id && preview?.size === size ? preview.url : null;
 };
 
 // Загрузка локальных фотографий
@@ -267,7 +240,8 @@ export const EditorThumbnails = ({
     onRemove,
     onClear,
     onDownloadAll,
-    onOutputFormatChange
+    onOutputFormatChange,
+    onOverview
 }) => {
 
     const [expanded, setExpanded] = useState(false);
@@ -720,6 +694,9 @@ const navigationDisabled =
                         </button>
                     )}
 
+                    {onOverview && <button type="button" disabled={!total || busy} onClick={onOverview} className="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-[#E7EDF3] px-4 text-xs font-medium text-[#274C77] transition-colors hover:bg-[#DCE5EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2 disabled:opacity-40">
+                        <i className="bi bi-grid-3x3-gap text-[15px]" />Обзор кадров
+                    </button>}
                 </div>
 
             </div>

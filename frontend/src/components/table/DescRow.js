@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { createPortal } from 'react-dom';
 import { deleteOrder, getSettings } from '../../http/dbApi';
 import { useDispatch, useSelector } from 'react-redux';
 import { deleteOrderId, updateOrderAction, updateSmsAdd, updateSmsError, updateSmsPay, updateSmsSend } from '../../store/orderReducer';
@@ -6,7 +7,7 @@ import _ from 'lodash';
 import Fuse from 'fuse.js';
 import SearchBar from './SearchBar';
 import SearchBarMain from './SearchBarMain';
-import { deleteFile, getFilesPhotosId } from '../../http/cloudApi';
+import { deleteFile, getFiles, getFilesPhotosId, uploadFiles } from '../../http/cloudApi';
 import { sendSms } from '../../http/authApi';
 import { $host } from '../../http';
 import { Button } from '../../ui/button';
@@ -46,7 +47,7 @@ const buildHistorySnapshot = value => ({
     phoneUser: value.user?.phone || value.phoneUser || '', notes: value.notes || '',
     codeOutside: value.codeOutside || '', origin: value.origin || '', date_sent: value.date_sent || ''
 })
-const OneFormat = ({ el, setPhoto, index, DeleteFormat }) => {
+const OneFormat = ({ el, setPhoto, index, DeleteFormat, folderId }) => {
     const settings = useSelector(state => state.order.settings) || [];
     const types = ['photo', 'holst', 'magnit', 'poster'];
     const update = (event, prop) => {
@@ -57,6 +58,32 @@ const OneFormat = ({ el, setPhoto, index, DeleteFormat }) => {
             : { ...item, [prop]: value }));
     };
     const [checkAmount, setCheckAmount] = useState(-1);
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState('');
+    const fileInputRef = useRef(null);
+    const menuButtonRef = useRef(null);
+    const [menuPosition, setMenuPosition] = useState({});
+    useEffect(() => {
+        if (!menuOpen) return;
+        const close = event => {
+            if (!menuButtonRef.current?.contains(event.target) && !event.target.closest('[data-format-menu]')) setMenuOpen(false);
+        };
+        document.addEventListener('pointerdown', close);
+        return () => document.removeEventListener('pointerdown', close);
+    }, [menuOpen]);
+    const toggleMenu = () => {
+        if (!menuOpen) {
+            const rect = menuButtonRef.current.getBoundingClientRect();
+            setMenuPosition({
+                position: 'fixed',
+                top: rect.bottom + 4,
+                left: Math.max(8, Math.min(rect.right - 160, window.innerWidth - 168)),
+                zIndex: 9999
+            });
+        }
+        setMenuOpen(value => !value);
+    };
     useEffect(() => {
         let cancelled = false;
         if (!el.id) { setCheckAmount(0); return; }
@@ -69,6 +96,45 @@ const OneFormat = ({ el, setPhoto, index, DeleteFormat }) => {
         });
         return () => { cancelled = true; };
     }, [el.id]);
+    const addPhotos = async event => {
+        const files = Array.from(event.target.files || []);
+        event.target.value = '';
+        setMenuOpen(false);
+        if (!files.length || !el.id || !folderId || uploading) return;
+
+        setUploading(true);
+        let uploaded = 0;
+        try {
+            const existing = await getFilesPhotosId(el.id);
+            const folders = await getFiles(folderId);
+            const folder = folders.find(item => item.id === existing.find(file => file.size > 0)?.parent)
+                || folders.find(item => item.type === 'dir' && item.name === `${el.format}_${el.paper}_копий_${el.copies}`);
+            if (!folder) throw new Error('Папка этого формата не найдена');
+
+            for (const [fileIndex, file] of files.entries()) {
+                setUploadProgress(`${fileIndex + 1}/${files.length}`);
+                try {
+                    await uploadFiles({ file }, folder.id, el.id);
+                    uploaded++;
+                } catch (error) {
+                    console.error('Ошибка загрузки фото:', error);
+                }
+            }
+            const updatedFiles = await getFilesPhotosId(el.id);
+            setCheckAmount(updatedFiles.filter(item => item.size > 0).length);
+            if (uploaded) {
+                setPhoto(previous => previous.map((item, i) => i === index
+                    ? { ...item, amount: String(Number(item.amount || 0) + uploaded) }
+                    : item));
+            }
+            if (uploaded < files.length) toast.error(`Загружено ${uploaded} из ${files.length} фото`);
+        } catch (error) {
+            toast.error(error.message || 'Не удалось загрузить фото');
+        } finally {
+            setUploading(false);
+            setUploadProgress('');
+        }
+    };
     const field = 'h-8 w-full min-w-0 rounded-md border border-slate-300 bg-white px-1 text-center text-xs outline-none focus:border-[#274C77]';
     return (
         <div className="mb-2 grid min-w-0 items-center gap-1 grid-cols-[28px_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.7fr)_minmax(0,1.4fr)_28px]">
@@ -78,7 +144,17 @@ const OneFormat = ({ el, setPhoto, index, DeleteFormat }) => {
             <select className={field} value={el.format} onChange={e => update(e, 'format')}>{settings.filter(item => item.type === el.type).map(item => <option key={item.title} value={item.title}>{item.title}</option>)}</select>
             <input className={field} value={el.copies} inputMode="numeric" title="Копии" onChange={e => update(e, 'copies')} />
             <select className={field} value={el.paper} onChange={e => update(e, 'paper')}><option value="lustre">люстр</option><option value="glossy">глянец</option></select>
-            <button type="button" onClick={() => DeleteFormat(index)} title="Удалить формат" aria-label="Удалить формат" className="h-8 rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600"><i className="bi bi-trash" /></button>
+            <div className="relative">
+                <input ref={fileInputRef} type="file" accept="image/*,.heic" multiple className="hidden" onChange={addPhotos} />
+                <button ref={menuButtonRef} type="button" onClick={toggleMenu} aria-label="Действия с форматом" aria-expanded={menuOpen} className="h-8 w-7 rounded-md text-slate-500 hover:bg-slate-100">
+                    <i className={`bi ${uploading ? 'bi-arrow-repeat animate-spin' : 'bi-three-dots-vertical'}`} />
+                </button>
+                {menuOpen && createPortal(<div data-format-menu style={menuPosition} className="w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                    <button type="button" disabled={!el.id || !folderId || uploading} onClick={() => fileInputRef.current?.click()} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40"><i className="bi bi-plus-lg" />Добавить фото</button>
+                    <button type="button" onClick={() => DeleteFormat(index)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-red-50 hover:text-red-600"><i className="bi bi-trash" />Удалить формат</button>
+                </div>, document.body)}
+                {uploading && <span className="absolute right-0 top-full whitespace-nowrap text-[10px] text-[#274C77]">{uploadProgress}</span>}
+            </div>
         </div>
     );
 };
@@ -1486,6 +1562,7 @@ const sendSmsNew = async () => {
         photo={photo}
         el={el}
         DeleteFormat={DeleteFormat}
+        folderId={order.folder?.id || order.main_dir_id}
     />
 ))}
               <button style={{marginLeft: '50px', marginTop: '10px'}} type="button" onClick={()=>{AddFormat()}}>добавить</button>

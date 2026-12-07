@@ -300,6 +300,7 @@ const orderOther = [
     const order = await Order.create({
       ...data,
       other: orderOther,
+      notes: 'Заказ из „Мои файлы“',
       userId: user.id,
       status: 0,
       origin: 'website',

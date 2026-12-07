@@ -81,8 +81,8 @@ export const ImgCard = ({ image, original, deleteImg }) => {
                 </div>
             </div>
             {previewOpen && (
-                <div className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6" onClick={() => setPreviewOpen(false)}>
-                    <div className="relative w-[96vw] sm:w-[90vw] md:w-[82vw] h-[85vh] max-w-[1400px] overflow-hidden rounded-xl bg-white shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-3 sm:p-6" onClick={() => setPreviewOpen(false)}>
+                    <div className="relative flex h-[85vh] w-[96vw] max-w-[1400px] flex-col overflow-hidden rounded-xl bg-[#F0F1F2] shadow-[0_24px_70px_-20px_rgba(15,23,42,0.28)] sm:w-[90vw] md:w-[82vw]" onClick={(e) => e.stopPropagation()}>
                         <div className="h-[58px] shrink-0 border-b border-slate-200 px-4 sm:px-5 flex items-center gap-5">
                             <div className="min-w-0 flex-1">
                                 <div className="text-[10px] text-slate-400 mb-0.5">Название файла</div>

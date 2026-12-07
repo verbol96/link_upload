@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { sendSms } from "../../http/authApi";
 import { $host } from "../../http";
@@ -9,6 +9,21 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
     const [isFormSms, setIsFormSms] = useState(false)
     const [isSendSMS, setIsSendSMS] = useState(false)
     const [tik, setTik] = useState(60)
+    const codeInputRef = useRef(null)
+
+    useEffect(() => {
+        if (!isFormSms) return;
+
+        const focusFrame = requestAnimationFrame(() => {
+            const input = codeInputRef.current;
+            if (!input) return;
+
+            input.focus({ preventScroll: true });
+            input.setSelectionRange(input.value.length, input.value.length);
+        });
+
+        return () => cancelAnimationFrame(focusFrame);
+    }, [isFormSms]);
 
     useEffect(() => {
         if (!isSendSMS) return;
@@ -51,7 +66,6 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
             return;
         }
 
-        if (beforeSubmit && !beforeSubmit()) return;
         const phoneDigits = phone.replace(/\D/g, '');
 
         if (phoneDigits.length !== 12) {
@@ -67,11 +81,13 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
 
         if (validCodes.includes(code1)) {
             if (isAuth) {
-                upload();
+                if (!beforeSubmit || beforeSubmit(upload)) upload();
             } else {
-                sendSMS().then(() => {
+                const continueWithSms = async () => {
+                    await sendSMS();
                     setIsFormSms(true);
-                });
+                };
+                if (!beforeSubmit || beforeSubmit(continueWithSms)) continueWithSms();
             }
         } else {
             toast.error('Неверный код оператора', {
@@ -107,16 +123,21 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
 
             {isFormSms && (
                 <div
-                    className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-5"
+                    className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-5"
+                    role="presentation"
                     onClick={closeSms}
                 >
                     <div
-                        className="relative w-full max-w-[410px] rounded-t-[22px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.35)] sm:rounded-[22px] sm:px-7 sm:pb-7"
+                        className="relative w-full max-w-[410px] rounded-t-[12px] bg-[#F0F1F2] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.28)] sm:rounded-[12px] sm:px-7 sm:pb-4"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="sms-dialog-title"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <button
                             type="button"
                             onClick={closeSms}
+                            aria-label="Закрыть подтверждение телефона"
                                     className="absolute top-4 right-4 w-9 h-9 rounded-full
                                     flex items-center justify-center text-slate-400
                                     hover:bg-slate-100 hover:text-slate-600 transition"
@@ -125,37 +146,33 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                         </button>
 
                         <div className="flex items-center gap-3 pr-8">
-                            <div className="shrink-0 w-10 h-10 rounded-xl bg-slate-100
-                                            flex items-center justify-center">
-                                <i className="bi bi-phone text-[18px] text-[#274C77]" />
-                            </div>
+                            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center text-[#274C77]"><i className="bi bi-phone text-[19px]" /></span>
 
-                            <div>
-                                <div className="text-[16px] font-normal text-slate-800 leading-tight">
+                            <div className="min-w-0">
+                                <h2 id="sms-dialog-title" className="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">
                                     Подтвердите телефон
-                                </div>
-                                <div className="mt-0.5 text-[12px] text-slate-400">
-                                    перед отправкой заказа
-                                </div>
+                                </h2>
                             </div>
                         </div>
 
-                        <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3">
-                            <div className="text-[11px] text-slate-400">
-                                мы отправили код на номер:
+                        <div className="mt-3 px-1">
+                            <div className="text-[11px] font-medium text-slate-600">
+                                Мы отправили код на номер:
                             </div>
-                            <div className="mt-0.5 text-[15px] font-medium text-[#274C77]">
+                            <div className="mt-0.5 text-[15px] font-medium text-[#1E293B]">
                                 {phone}
                             </div>
                         </div>
 
-                        <div className="mt-4">
-                            <label className="block mb-1.5 text-[11px] font-semibold text-slate-500">
+                        <div className="mt-3">
+                            <label htmlFor="sms-code" className="mb-1 block text-xs font-semibold text-slate-600">
                                 Код из SMS
                             </label>
 
                             <div className="relative">
                                 <input
+                                    ref={codeInputRef}
+                                    id="sms-code"
                                     value={codeCheck}
                                     inputMode="numeric"
                                     autoComplete="one-time-code"
@@ -163,11 +180,11 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                                     placeholder="4 цифры"
                                     onChange={(e) => setCodeCheck(e.target.value.replace(/\D/g, '').slice(0, 4))}
                                     className={`w-full h-12 rounded-lg border bg-white px-3 pr-10
-                                            text-[16px] md:text-[14px] font-normal text-slate-800 outline-none
+                                            text-[16px] md:text-[14px] font-normal text-[#1E293B] outline-none
                                             placeholder:text-slate-300 transition tracking-[0.15em]
                                             ${isCodeValid
                                                 ? 'border-[#274C77] focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10'
-                                                : 'border-slate-200 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10'
+                                                : 'border-slate-300 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10'
                                             }`}
                                 />
 
@@ -175,7 +192,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                                     <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                                         <i className={`bi ${isCodeValid
                                             ? 'bi-check-circle-fill text-[#274C77]'
-                                            : 'bi-x-circle text-red-400'
+                                            : codeCheck.length === 4 ? 'bi-x-circle text-red-500' : 'bi-circle text-slate-300'
                                             } text-[16px]`} />
                                     </span>
                                 )}
@@ -186,27 +203,20 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                             type="button"
                             disabled={!isCodeValid}
                             onClick={ClickBtn}
-                            className="mt-3 w-full h-12 rounded-lg
+                            className="mt-2 w-full h-12 rounded-xl
                                     bg-[#274C77] hover:bg-[#1E3A5D] text-white
                                     text-[14px] font-medium transition
                                     disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
                         >
-                            {isCodeValid ? (
-                                <>
-                                    <i className="bi bi-check-lg mr-2" />
-                                    Отправить заказ!
-                                </>
-                            ) : (
-                                'Введите код из SMS'
-                            )}
+                            {isCodeValid ? 'Отправить заказ' : 'Введите код из SMS'}
                         </button>
 
                         <button
                             type="button"
                             onClick={sendSMS}
                             disabled={isSendSMS}
-                            className="mt-1.5 w-full h-9 rounded-lg
-                                    text-[12px] font-medium text-slate-500
+                            className="mt-0.5 w-full h-9 rounded-lg
+                                    text-[12px] font-medium text-slate-700
                                     hover:bg-slate-50 transition
                                     disabled:text-slate-300 disabled:cursor-not-allowed"
                         >

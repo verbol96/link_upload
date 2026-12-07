@@ -56,6 +56,7 @@ const Web = () => {
     const [showOrderPrompt, setShowOrderPrompt] = useState(false)
     const [orderPromptResolved, setOrderPromptResolved] = useState(false)
     const [orderPromptKind, setOrderPromptKind] = useState('')
+    const [continueOrderAction, setContinueOrderAction] = useState(null)
     const [freeMagnetForSubmit, setFreeMagnetForSubmit] = useState(null)
     const [magnetPreviewUrl, setMagnetPreviewUrl] = useState('')
     const [minimumAcknowledged, setMinimumAcknowledged] = useState(false)
@@ -504,13 +505,17 @@ const upload = async (freeMagnet = null) => {
     // ===== ОБЁРТКА С ВАЛИДАЦИЕЙ =====
     const handleSubmit = () => upload(freeMagnetForSubmit);
 
-    const handleBeforeSubmit = () => {
+    const handleBeforeSubmit = (continueAction) => {
         if (Number(SumTeorIn()) < 10 && !minimumAcknowledged) {
+            setContinueOrderAction(() => continueAction);
             setOrderPromptKind('minimum');
             setShowOrderPrompt(true);
             return false;
         }
-        if (Number(SumTeorIn()) >= 10 && !orderPromptResolved) {
+        const hasMagnet = formats.some(el => el.type === 'magnit' && el.files.length > 0);
+        const hasGift = Boolean(freeMagnetForSubmit) || other.includes(giftNote) || hasMagnet;
+        if (Number(SumTeorIn()) >= 10 && !orderPromptResolved && !hasGift) {
+            setContinueOrderAction(() => continueAction);
             setOrderPromptKind('gift');
             setShowOrderPrompt(true);
             return false;
@@ -531,7 +536,6 @@ const upload = async (freeMagnet = null) => {
             ? previous
             : [previous.trim(), giftNote].filter(Boolean).join('\n'));
         setOrderPromptResolved(true);
-        setShowOrderPrompt(false);
     };
 
     const handleMagnetFile = (event) => {
@@ -542,6 +546,8 @@ const upload = async (freeMagnet = null) => {
     const continueWithoutMagnet = () => {
         setOrderPromptResolved(true);
         setShowOrderPrompt(false);
+        continueOrderAction?.();
+        setContinueOrderAction(null);
     };
 
     const removeFreeMagnet = () => {
@@ -586,34 +592,35 @@ const upload = async (freeMagnet = null) => {
             <NavBar />
 
             {(showOrderPrompt || (phoneError && !showOrderPrompt)) && (
-                <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-5" role="presentation" onClick={closeOrderPrompt}>
-                    <section role="dialog" aria-modal="true" aria-labelledby="order-prompt-title" onClick={event => event.stopPropagation()} className="relative w-full max-w-[410px] rounded-t-[22px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.35)] sm:rounded-[22px] sm:px-7 sm:pb-7">
+                <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-5" role="presentation" onClick={closeOrderPrompt}>
+                    <section role="dialog" aria-modal="true" aria-labelledby="order-prompt-title" onClick={event => event.stopPropagation()} className="relative w-full max-w-[410px] rounded-t-[12px] bg-[#F0F1F2] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.28)] sm:rounded-[12px] sm:px-7 sm:pb-4">
                         <button type="button" aria-label="Закрыть" onClick={closeOrderPrompt} className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
                             <i className="bi bi-x-lg text-sm" />
                         </button>
                         {phoneError && !showOrderPrompt ? (
                             <>
-                                <h2 id="order-prompt-title" className="mt-3 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">Проверьте номер телефона</h2>
-                                <p className="mt-2 text-[14px] leading-5 text-slate-600">{phoneError}</p>
-                                <button type="button" onClick={() => { setPhoneError(''); setOrderPromptResolved(false); }} className="mt-6 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Понятно</button>
+                                <h2 id="order-prompt-title" className="mt-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">Проверьте номер телефона</h2>
+                                <p className="mt-2 text-sm leading-5 text-slate-600">{phoneError}</p>
+                                <button type="button" onClick={() => { setPhoneError(''); setOrderPromptResolved(false); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Понятно</button>
                             </>
                         ) : orderPromptKind === 'gift' ? (
                             <>
-                                <h2 id="order-prompt-title" className="mt-3 flex items-center gap-2 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">
+                                <h2 id="order-prompt-title" className="mt-2 flex items-center gap-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">
                                     <span role="img" aria-label="Подарок" className="text-[25px] leading-none">🎁</span> Вам подарок
                                 </h2>
-                                <p className="mt-2 text-[14px] leading-5 text-slate-600">Бесплатный фотомагнит 5×8 см к заказу.</p>
-                                <label className="mt-6 flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-[#274C77] px-4 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77]/40 focus-within:ring-offset-2">
+                                <p className="mt-2 text-sm leading-5 text-slate-600">Бесплатный фотомагнит 5×8 см к заказу.</p>
+                                {freeMagnetForSubmit && <div className="mt-5 grid grid-cols-[72px_minmax(0,1fr)] items-end gap-4"><label className="relative block h-[108px] w-[68px] cursor-pointer overflow-hidden rounded-lg bg-slate-100 shadow-sm focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77] focus-within:ring-offset-2"><img src={magnetPreviewUrl} alt="Фото для подарочного магнита" className="h-full w-full object-cover" /><span aria-hidden="true" className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#274C77] shadow-sm"><i className="bi bi-arrow-repeat text-sm" /></span><span className="sr-only">Заменить фото магнита</span><input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} /></label><button type="button" onClick={() => { setShowOrderPrompt(false); setOrderPromptResolved(true); continueOrderAction?.(); setContinueOrderAction(null); }} className="min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button></div>}
+                                {!freeMagnetForSubmit && <label className="mt-4 flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-[#274C77] px-4 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77]/40 focus-within:ring-offset-2">
                                     Выбрать фото для магнита
                                     <input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} />
-                                </label>
-                                <button type="button" onClick={continueWithoutMagnet} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить без подарка</button>
+                                </label>}
+                                {!freeMagnetForSubmit && <button type="button" onClick={continueWithoutMagnet} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить без подарка</button>}
                             </>
                         ) : (
                             <>
-                                <h2 id="order-prompt-title" className="mt-3 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">Минимальный заказ — 10 р</h2>
-                                <p className="mt-2 text-[14px] leading-5 text-slate-600">Сумма заказа сейчас {SumTeorIn()} р.</p>
-                                <button type="button" onClick={() => { setMinimumAcknowledged(true); setShowOrderPrompt(false); }} className="mt-6 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить к подтверждению</button>
+                                <h2 id="order-prompt-title" className="mt-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">Минимальный заказ — 10 р</h2>
+                                <p className="mt-2 text-sm leading-5 text-slate-600">Сумма заказа сейчас {SumTeorIn()} р.</p>
+                                <button type="button" onClick={() => { setMinimumAcknowledged(true); setShowOrderPrompt(false); continueOrderAction?.(); setContinueOrderAction(null); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button>
                                 <button type="button" onClick={closeOrderPrompt} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить оформление</button>
                             </>
                         )}
