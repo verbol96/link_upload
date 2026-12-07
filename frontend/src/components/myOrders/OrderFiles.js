@@ -19,7 +19,7 @@ const getTypeName = type => {
     }
 };
 
-export const OrderFiles = ({ item, status, settings, priceList }) => {
+export const OrderFiles = ({ item, status, settings, priceList, isGiftMagnet }) => {
     const [files, setFiles] = useState([]);
     const [thumbs, setThumbs] = useState({});
     const thumbUrlsRef = useRef(new Map());
@@ -161,7 +161,7 @@ export const OrderFiles = ({ item, status, settings, priceList }) => {
     const visibleThumbs = files.slice(0, shownCount);
     const hiddenCount = Math.max(0, files.length - shownCount);
     const formatName = settings.find(el => el.title === item.format)?.name || item.format || 'Не найдено';
-    const sum = (priceList(item.format) * Number(item.amount || 0) * Number(item.copies || 0)).toFixed(2);
+    const sum = (isGiftMagnet ? 0 : priceList(item.format) * Number(item.amount || 0) * Number(item.copies || 0)).toFixed(2);
     const allLoaded = loadedCount === Number(item.amount);
 
     return (

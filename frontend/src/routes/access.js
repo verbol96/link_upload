@@ -45,8 +45,7 @@ export const MENU_GROUPS = [
             { label: 'Статистика',      path: '/statistic', icon: 'bi-bar-chart' },
             { label: 'Инструменты',     path: '/tools', icon: 'bi-tools' },
             { label: 'Настройки',       path: '/setting', icon: 'bi-gear' },
-
-            { label: 'Редактор AI',       path: '/EditorAI', icon: 'bi-crop' },
+            { label: 'Редактор AI',     path: '/EditorAI', icon: 'bi-crop' },
         ],
     },
 ];
@@ -56,6 +55,7 @@ export const MENU_GROUPS = [
 export const EXTRA_ROUTES = [
     { path: '/history', roles: ['ADMIN', 'WORKER', 'PARTNER', 'USER'] },
     { path: '/editorTest', roles: ['ADMIN'] },
+    { path: '/EditorAI', roles: ['ADMIN', 'WORKER'] },
 ];
 
 // Публичные роуты (когда не авторизован)

@@ -494,10 +494,11 @@ export const Order=({order,settings,priceList,expanded,onToggle})=>{
                 </div>
 
                 <div className="space-y-2">
-                    {(order.photos||[]).map(el=>(
+                    {(order.photos||[]).map((el, index, photos) => (
                         <OrderFiles
-                            key={el.id}
+                            key={`${el.id}-${index}`}
                             item={el}
+                            isGiftMagnet={Boolean(order.other?.includes('Добавлен фотомагнит 5×8 см в подарок')) && el.type === 'magnit' && photos.slice(0, index).every(photo => photo.type !== 'magnit')}
                             status={order.status}
                             settings={settings}
                             priceList={priceList}

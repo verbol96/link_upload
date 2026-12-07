@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { useSelector } from "react-redux"
 import { v4 as uuidv4 } from 'uuid'
-import { toast } from 'sonner'
 import { uploadFiles, createDir } from "../http/cloudApi"
 import { getSettings, updateOrder } from "../http/dbApi"
 import { NavBar } from "../components/admin/NavBar"
@@ -41,6 +40,7 @@ const SectionBlock = ({ number, title, children, sectionRef }) => (
 
 // ============ ГЛАВНЫЙ КОМПОНЕНТ ============
 const Web = () => {
+    const giftNote = 'Добавлен фотомагнит 5×8 см в подарок';
     const adressUser = useSelector(state => state.private.user)
     const isAuth = useSelector(state => state.auth.auth)
     const user = useSelector(state => state.private.user)
@@ -48,7 +48,17 @@ const Web = () => {
     const [R, setR] = useState(1)
     const [R1, setR1] = useState(1)
     const [E, setE] = useState(1)
-    const [activeStep, setActiveStep] = useState(0)
+    const [activeStep, setActiveStep] = useState(() => {
+        const savedStep = sessionStorage.getItem('link-order-active-step');
+        return savedStep === '11' ? 11 : 0;
+    })
+    const [phoneError, setPhoneError] = useState('')
+    const [showOrderPrompt, setShowOrderPrompt] = useState(false)
+    const [orderPromptResolved, setOrderPromptResolved] = useState(false)
+    const [orderPromptKind, setOrderPromptKind] = useState('')
+    const [freeMagnetForSubmit, setFreeMagnetForSubmit] = useState(null)
+    const [magnetPreviewUrl, setMagnetPreviewUrl] = useState('')
+    const [minimumAcknowledged, setMinimumAcknowledged] = useState(false)
     const checkoutRef = useRef(null)
     const checkoutLoggedRef = useRef(false)
 
@@ -61,7 +71,7 @@ const Web = () => {
     const [postCode, setPostCode] = useState('')
     const [other, setOther] = useState('')
 
-    const [amountPhoto, setAmountPhoto] = useState(0)
+    const [amountPhoto, setAmountPhoto] = useState(() => Number(sessionStorage.getItem('link-order-photo-count')) || 0)
     const [current, setCurrent] = useState(0)
     const [settings, setSettings] = useState([])
     const [filesPrev, setFilesPrev] = useState([[]])
@@ -74,6 +84,17 @@ const Web = () => {
         files: []
     }])
     const [notLoad, setNotLoad] = useState([[]])
+
+    useEffect(() => {
+        const file = freeMagnetForSubmit?.files[0]?.file;
+        if (!file) {
+            setMagnetPreviewUrl('');
+            return;
+        }
+        const url = URL.createObjectURL(file);
+        setMagnetPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [freeMagnetForSubmit]);
     const [item, setItem] = useState(0)
     const [isValid, setIsValid] = useState(false)
     const [filesCount, setFilesCount] = useState(0)
@@ -247,10 +268,11 @@ const Web = () => {
 
 
     //загрузка
-const upload = async () => {
+const upload = async (freeMagnet = null) => {
     setUploadError(null);
     setCurrent(0);
-    setActiveStep(10);
+        sessionStorage.setItem('link-order-active-step', '10');
+        setActiveStep(10);
 
     let stage = 'order_prepare';
     let orderNumber = null;
@@ -260,7 +282,10 @@ const upload = async () => {
     let uploadedCount = 0;
 
     try {
-        const photo = formats.map(el => ({
+        const orderFormats = freeMagnet
+            ? [...formats, freeMagnet]
+            : formats;
+        const photo = orderFormats.map(el => ({
             id: el.id,
             type: ['photo', 'holst', 'magnit', 'poster'].includes(el.type)
                 ? el.type
@@ -268,16 +293,18 @@ const upload = async () => {
             format: el.format,
             amount: el.files.length,
             paper: el.paper,
-            copies: el.copies
+            copies: el.copies,
+            isGift: Boolean(freeMagnet && el.id === freeMagnet.id)
         }));
 
-        amount = formats.reduce(
+        amount = orderFormats.reduce(
             (acc, el) => acc + el.files.length, 0
         );
 
-        formatNames = formats.map(el => el.format).join(', ');
+        formatNames = orderFormats.map(el => el.format).join(', ');
 
         setAmountPhoto(amount);
+        sessionStorage.setItem('link-order-photo-count', String(amount));
 
         setLogUser({
             event: 'order_submit',
@@ -293,7 +320,9 @@ const upload = async () => {
             city: city,
             adress: adress,
             postCode: postCode,
-            other: other,
+            other: freeMagnet && !other.includes(giftNote)
+                ? [other.trim(), giftNote].filter(Boolean).join('\n')
+                : other,
             notes: '',
             photo: photo,
             price: totalPrice,
@@ -356,7 +385,7 @@ const upload = async () => {
 
         const batchSize = 4;
 
-        for (const formatOne of formats) {
+        for (const formatOne of orderFormats) {
             currentFormat = formatOne.format;
 
             // Создание папки формата
@@ -420,6 +449,7 @@ const upload = async () => {
             format: formatNames
         });
 
+        sessionStorage.setItem('link-order-active-step', '11');
         setActiveStep(11);
 
     } catch (error) {
@@ -472,20 +502,57 @@ const upload = async () => {
 
 
     // ===== ОБЁРТКА С ВАЛИДАЦИЕЙ =====
-    const handleSubmit = () => {
-        const digits = phone.replace(/\D/g, '');
+    const handleSubmit = () => upload(freeMagnetForSubmit);
 
-        if (!phone.trim() || digits.length < 9) {
-            toast.error('Введите номер телефона', {
-                description: 'По нему мы свяжемся, если что-то пойдёт не так',
-            });
-            setIsValid(true);
-            setTimeout(() => setIsValid(false), 1500);
-            return;
+    const handleBeforeSubmit = () => {
+        if (Number(SumTeorIn()) < 10 && !minimumAcknowledged) {
+            setOrderPromptKind('minimum');
+            setShowOrderPrompt(true);
+            return false;
         }
+        if (Number(SumTeorIn()) >= 10 && !orderPromptResolved) {
+            setOrderPromptKind('gift');
+            setShowOrderPrompt(true);
+            return false;
+        }
+        return true;
+    };
 
+    const acceptFreeMagnet = (file) => {
+        const magnetSetting = settings.find(el => el.type === 'magnit' && el.title === '5x8')
+            || { title: '5x8', paper: 'glossy' };
+        const magnet = {
+            id: uuidv4(), type: 'magnit', format: magnetSetting.title,
+            paper: magnetSetting.paper || 'glossy', copies: 1,
+            files: [{ id: uuidv4(), file }]
+        };
+        setFreeMagnetForSubmit(magnet);
+        setOther(previous => previous.includes(giftNote)
+            ? previous
+            : [previous.trim(), giftNote].filter(Boolean).join('\n'));
+        setOrderPromptResolved(true);
+        setShowOrderPrompt(false);
+    };
 
-        upload();
+    const handleMagnetFile = (event) => {
+        const file = event.target.files?.[0];
+        if (file) acceptFreeMagnet(file);
+    };
+
+    const continueWithoutMagnet = () => {
+        setOrderPromptResolved(true);
+        setShowOrderPrompt(false);
+    };
+
+    const removeFreeMagnet = () => {
+        setFreeMagnetForSubmit(null);
+        setOther(previous => previous.split('\n').filter(line => line.trim() !== giftNote).join('\n'));
+        setOrderPromptResolved(false);
+    };
+
+    const closeOrderPrompt = () => {
+        setOrderPromptResolved(false);
+        setShowOrderPrompt(false);
     };
 
     if (activeStep === 10) {
@@ -517,6 +584,42 @@ const upload = async () => {
     return (
         <div className="flex flex-col min-h-screen bg-[#FAFBFD]">
             <NavBar />
+
+            {(showOrderPrompt || (phoneError && !showOrderPrompt)) && (
+                <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-5" role="presentation" onClick={closeOrderPrompt}>
+                    <section role="dialog" aria-modal="true" aria-labelledby="order-prompt-title" onClick={event => event.stopPropagation()} className="relative w-full max-w-[410px] rounded-t-[22px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.35)] sm:rounded-[22px] sm:px-7 sm:pb-7">
+                        <button type="button" aria-label="Закрыть" onClick={closeOrderPrompt} className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
+                            <i className="bi bi-x-lg text-sm" />
+                        </button>
+                        {phoneError && !showOrderPrompt ? (
+                            <>
+                                <h2 id="order-prompt-title" className="mt-3 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">Проверьте номер телефона</h2>
+                                <p className="mt-2 text-[14px] leading-5 text-slate-600">{phoneError}</p>
+                                <button type="button" onClick={() => { setPhoneError(''); setOrderPromptResolved(false); }} className="mt-6 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Понятно</button>
+                            </>
+                        ) : orderPromptKind === 'gift' ? (
+                            <>
+                                <h2 id="order-prompt-title" className="mt-3 flex items-center gap-2 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">
+                                    <span role="img" aria-label="Подарок" className="text-[25px] leading-none">🎁</span> Вам подарок
+                                </h2>
+                                <p className="mt-2 text-[14px] leading-5 text-slate-600">Бесплатный фотомагнит 5×8 см к заказу.</p>
+                                <label className="mt-6 flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-[#274C77] px-4 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77]/40 focus-within:ring-offset-2">
+                                    Выбрать фото для магнита
+                                    <input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} />
+                                </label>
+                                <button type="button" onClick={continueWithoutMagnet} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить без подарка</button>
+                            </>
+                        ) : (
+                            <>
+                                <h2 id="order-prompt-title" className="mt-3 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">Минимальный заказ — 10 р</h2>
+                                <p className="mt-2 text-[14px] leading-5 text-slate-600">Сумма заказа сейчас {SumTeorIn()} р.</p>
+                                <button type="button" onClick={() => { setMinimumAcknowledged(true); setShowOrderPrompt(false); }} className="mt-6 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить к подтверждению</button>
+                                <button type="button" onClick={closeOrderPrompt} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить оформление</button>
+                            </>
+                        )}
+                    </section>
+                </div>
+            )}
 
             <main className="flex-1 w-[94%] max-w-6xl mx-auto py-2 md:py-6">
                 <div className="flex flex-col gap-6 md:gap-10 pt-4">
@@ -629,6 +732,26 @@ const upload = async () => {
                                     )}
                                 </div>
                             </div>
+
+                        {freeMagnetForSubmit && (
+                            <div className="mt-4 grid grid-cols-[32px_minmax(0,1fr)_48px_auto] items-center gap-x-3 rounded-lg bg-slate-50 px-3 py-3 md:grid-cols-[40px_minmax(0,1fr)_56px_76px] md:gap-x-4 md:px-4">
+                                <span role="img" aria-label="Подарок" className="flex h-8 w-8 items-center justify-center text-[25px] leading-none md:h-10 md:w-10">
+                                    🎁
+                                </span>
+                                <div className="grid h-12 min-w-0 grid-rows-2 items-center md:h-14">
+                                    <div className="text-sm font-semibold leading-none text-slate-800">Магнит</div>
+                                    <div className="text-xs leading-none text-slate-500">5×8</div>
+                                </div>
+                                {magnetPreviewUrl && <img src={magnetPreviewUrl} alt="Фото для подарочного магнита" className="h-12 w-12 rounded-md object-cover md:h-14 md:w-14" />}
+                                <div className="flex flex-col items-end justify-center gap-1 text-right">
+                                    <label className="cursor-pointer rounded px-1 py-0.5 text-xs font-medium text-[#274C77] hover:bg-slate-100 focus-within:ring-2 focus-within:ring-[#274C77]/30">
+                                        Заменить
+                                        <input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} />
+                                    </label>
+                                    <button type="button" onClick={removeFreeMagnet} className="rounded px-1 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Убрать</button>
+                                </div>
+                            </div>
+                        )}
                         
                     </SectionBlock>
 
@@ -657,8 +780,10 @@ const upload = async () => {
                         <SendGroup
                             phone={phone}
                             upload={handleSubmit}
+                            beforeSubmit={handleBeforeSubmit}
                             isAuth={isAuth}
                             setIsValid={setIsValid}
+                            setPhoneError={setPhoneError}
                         />
                     </div>
                 </div>

@@ -2,6 +2,9 @@ const Router = require('express');
 const router = new Router();
 
 const editorController = require('../controllers/editorController');
+const authMiddleware = require('../middleware/authMiddlware');
+
+router.use(authMiddleware);
 
 // Анализ и кадрирование
 

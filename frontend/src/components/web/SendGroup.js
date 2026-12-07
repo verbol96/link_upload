@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { sendSms } from "../../http/authApi";
 import { $host } from "../../http";
 
-export const SendGroup = ({ phone, upload, isAuth, setIsValid }) => {
+export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, setPhoneError }) => {
     const [codeSMS, setCodeSMS] = useState(null)
     const [codeCheck, setCodeCheck] = useState('')
     const [isFormSms, setIsFormSms] = useState(false)
@@ -51,14 +51,16 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid }) => {
             return;
         }
 
+        if (beforeSubmit && !beforeSubmit()) return;
         const phoneDigits = phone.replace(/\D/g, '');
 
         if (phoneDigits.length !== 12) {
-            toast.error('Введите номер телефона', { duration: 1000 });
+            setPhoneError?.('Введите номер телефона в полном формате.');
             setIsValid(true);
             setTimeout(() => setIsValid(false), 500);
             return;
         }
+        setPhoneError?.('');
 
         const code1 = phoneDigits.slice(3, 5);
         const validCodes = ["25", "29", "33", "44"];
@@ -105,21 +107,17 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid }) => {
 
             {isFormSms && (
                 <div
-                    className="fixed inset-0 z-[100] bg-slate-900/20 backdrop-blur-[1px]
-                            flex items-center justify-center p-4"
+                    className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-5"
                     onClick={closeSms}
                 >
                     <div
-                        className="relative w-full max-w-[390px] bg-white
-                                rounded-2xl border border-slate-200
-                                shadow-[0_16px_50px_-12px_rgba(15,23,42,0.3)]
-                                px-4 py-4"
+                        className="relative w-full max-w-[410px] rounded-t-[22px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.35)] sm:rounded-[22px] sm:px-7 sm:pb-7"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <button
                             type="button"
                             onClick={closeSms}
-                            className="absolute top-3 right-3 w-8 h-8 rounded-full
+                                    className="absolute top-4 right-4 w-9 h-9 rounded-full
                                     flex items-center justify-center text-slate-400
                                     hover:bg-slate-100 hover:text-slate-600 transition"
                         >
@@ -127,7 +125,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid }) => {
                         </button>
 
                         <div className="flex items-center gap-3 pr-8">
-                            <div className="shrink-0 w-10 h-10 rounded-full bg-slate-100
+                            <div className="shrink-0 w-10 h-10 rounded-xl bg-slate-100
                                             flex items-center justify-center">
                                 <i className="bi bi-phone text-[18px] text-[#274C77]" />
                             </div>
@@ -142,7 +140,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid }) => {
                             </div>
                         </div>
 
-                        <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5">
+                        <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3">
                             <div className="text-[11px] text-slate-400">
                                 мы отправили код на номер:
                             </div>

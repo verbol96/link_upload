@@ -13,7 +13,10 @@ export const PageAfterUpload = ({ amountPhoto, phone }) => {
     const removeNonNumeric = (phoneNumber) => phoneNumber.replace(/[^0-9+]/g, '');
 
     useEffect(() => {
-        if (isAuth) return;
+        if (isAuth) {
+            sessionStorage.removeItem('link-order-active-step');
+            return;
+        }
 
         const login1 = async () => {
             try {
