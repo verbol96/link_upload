@@ -74,7 +74,7 @@ class fileController {
                     if (!isStaff(req.account) && (order.status !== 0 || order.origin !== 'website')) {
                         fail(409, 'Заказ закрыт для загрузки');
                     }
-                    if (order.main_dir_id) {
+                    if (order.main_dir_id && order.main_dir_id !== ROOT_FOLDER_ID) {
                         const existing = await findEntry(order.main_dir_id, transaction);
                         if (existing.type !== 'dir' || existing.parent !== ROOT_FOLDER_ID
                             || (await orderForEntry(existing, transaction))?.id !== order.id) fail(409, 'Папка не принадлежит заказу');

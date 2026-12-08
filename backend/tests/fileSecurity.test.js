@@ -125,6 +125,38 @@ test('Создание корня привязывает его к своему 
     assert.equal((await upload(id(3), id(100), 'WORKER')).code, 200);
 });
 
+test('Нулевой main_dir_id означает отсутствие папки и заменяется ID созданной папки', async t => {
+    const { call, orders, models, root, storage } = fixture(t);
+    orders[0].main_dir_id = storage.ROOT_FOLDER_ID;
+    const findByPk = models.File.findByPk;
+    const lookedUp = [];
+    models.File.findByPk = async key => {
+        lookedUp.push(key);
+        return findByPk(key);
+    };
+
+    const body = { name: 'E1', orderId: orders[0].id };
+    assert.equal((await call('createDir', body, id(200))).code, 403);
+    const created = await call('createDir', body);
+    assert.equal(created.code, 200);
+    assert.notEqual(created.data.id, storage.ROOT_FOLDER_ID);
+    assert.equal(created.data.parent, storage.ROOT_FOLDER_ID);
+    assert.equal(orders[0].main_dir_id, created.data.id);
+    assert.deepEqual(lookedUp, []);
+    assert.deepEqual(fs.readdirSync(root), ['E1']);
+    assert.equal((await call('createDir', body)).data.id, created.data.id);
+    assert.deepEqual(lookedUp, [created.data.id]);
+});
+
+test('Несуществующий ненулевой main_dir_id не заменяется новой папкой', async t => {
+    const { call, orders, root } = fixture(t);
+    orders[0].main_dir_id = id(999);
+    const result = await call('createDir', { name: 'E1', orderId: orders[0].id });
+    assert.equal(result.code, 404);
+    assert.equal(orders[0].main_dir_id, id(999));
+    assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test('Удаление заказа сохраняет чужую папку, возвращает файлы при сбое БД и очищает их после успеха', async t => {
     const { call, orders, root, models, service } = fixture(t);
     const folder = (await call('createDir', { name: 'E1', orderId: id(1) })).data;
