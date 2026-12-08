@@ -72,7 +72,12 @@ const AppRouter = () => {
 
                     setUserRole('');
                     setLogUserData(null);
-                    showServerError();
+                    if (err.response?.status === 401) {
+                        localStorage.removeItem('token');
+                        dispatch({ type: 'authStatus', paylods: false });
+                    } else {
+                        showServerError();
+                    }
                 } finally {
                     if (!cancelled) {
                         setUserDataLoaded(true);

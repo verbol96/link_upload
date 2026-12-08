@@ -1,8 +1,8 @@
-const {User, Order, Photo, Settings, LogUser, SettingsEditor, Token, File} = require('../models/models')
+const userAccess = require('../services/userAccessService');
+const {User, Order, Photo, Settings, LogUser, File} = require('../models/models')
 
-const bcryptjs = require('bcryptjs')
 
-const { Op, where } = require("sequelize");
+const { Op } = require("sequelize");
 
 const moment = require('moment-timezone');
 
@@ -15,6 +15,8 @@ const path = require('path');
 const { sequelize } = require('../models/models');
 
 const {sendTelegramMessage, handleTelegramUpdate}=require('../services/telegram');
+const storage = require('../services/fileService');
+const { withStorageTransaction, removeOrderFiles, orderForEntry } = require('../services/orderFilesService');
 
 require('dotenv').config()
 
@@ -49,7 +51,7 @@ class orderController{
         const {
             phone, FIO, typePost, firstClass, postCode, city, adress,
             oblast, raion, codeOutside, price, price_deliver, other,
-            notes, photo, auth, phoneUser, status, origin
+            notes, photo, status, origin
         } = req.body;
 
         // === Расчёт даты отправки ===
@@ -81,39 +83,26 @@ class orderController{
         };
 
         // === Поиск или создание клиента ===
-        let user;
-
-        if (auth) {
-            user = await User.findOne({
-                where: { phone: phoneUser }
-            });
-
-            if (!user) {
-                return res.status(404).json({
-                    message: 'Пользователь не найден'
-                });
+        let user = req.account;
+        if (req.body.forClient === true) {
+            if (!userAccess.isStaff(req.account)) return res.status(403).json({ message: 'Недостаточно прав' });
+            if (typeof phone !== 'string' || !/^\+375\d{9}$/.test(phone)) {
+                return res.status(400).json({ message: 'Некорректный номер телефона' });
             }
-        } else {
-            user = await User.findOne({
-                where: { phone }
-            });
-
-            if (!user) {
-                user = await User.create({
-                    phone,
-                    ...userData
-                });
-            }
+            [user] = await User.findOrCreate({ where: { phone }, defaults: { ...userData, role: 'USER' } });
+            try { userAccess.assertCanEdit(req.account, user); }
+            catch (error) { return userAccess.sendUserError(res, error); }
         }
+        if (!user) return res.status(401).json({ message: 'Необходима авторизация' });
 
         // === Создание заказа ===
         const order = await Order.create({
-            codeOutside,
+            codeOutside: req.body.forClient === true ? codeOutside : '',
             price,
             price_deliver,
             other,
-            notes,
-            status,
+            notes: req.body.forClient === true ? notes : '',
+            status: req.body.forClient === true ? status : 0,
             typePost,
             firstClass,
             postCode,
@@ -124,7 +113,7 @@ class orderController{
             FIO,
             phone,
             userId: user.id,
-            origin,
+            origin: req.body.forClient === true ? origin : 'website',
             date_sent: dateSent
         });
 
@@ -179,152 +168,56 @@ class orderController{
 
 
     async uploadCompleted(req, res) {
-
         try {
+            const notification = await sequelize.transaction(async transaction => {
+                const order = await Order.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+                if (!order) throw Object.assign(new Error('Заказ не найден'), { status: 404 });
+                if (!userAccess.isStaff(req.account) && order.userId !== req.user.id) {
+                    throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
+                }
+                const event = 'order_upload_notification_queued';
+                if (await LogUser.findOne({ where: { event, orderId: order.id }, transaction })) return null;
 
-            const { id } = req.params;
-
-
-
-            const order = await Order.findOne({
-
-                where: { id },
-
-                include: [
-
-                    {
-
-                        model: User,
-
-                    },
-
-                    {
-
-                        model: Photo,
-
-                    },
-
-                ],
-
-            });
-
-
-
-            if (!order) {
-
-                return res.status(404).json({ message: 'Заказ не найден' });
-
-            }
-
-
-
-            const productNames = {
-
-                photo: 'Фото',
-
-                holst: 'Холст',
-
-                magnit: 'Магнит',
-
-                poster: 'Постер'
-
-            };
-
-
-
-            const products = {};
-
-
-
-            order.photos?.forEach(item => {
-
-                const type = productNames[item.type] || item.type || 'Товар';
-
-                const format = item.format || '';
-
-                const key = `${type} ${format}`.trim();
-
-                const amount = Number(item.amount || 0) * Number(item.copies || 1);
-
-
-
-                if (products[key]) {
-
-                    products[key] += amount;
-
-                } else {
-
-                    products[key] = amount;
-
+                const photos = await Photo.findAll({ where: { orderId: order.id }, transaction });
+                if (!order.main_dir_id || !photos.some(photo => photo.amount > 0)) {
+                    throw Object.assign(new Error('Загрузка заказа не завершена'), { status: 409 });
                 }
 
-            });
-
-
-
-            const totalPrice = (
-
-                Number(order.price || 0) +
-
-                Number(order.price_deliver || 0)
-
-            ).toFixed(2);
-
-
-
-            const productLines=Object.entries(products).map(([name,amount])=>{
-
-                return `▫️ ${name} — <b>${amount} шт.</b>`;
-
-            });
-
-
-
-            const telegramMessage=[
-
-                `➕ <b>Новый заказ №${order.order_number}</b>`,
-
-                `👤 ${order.FIO||'—'}`,
-
-                ...productLines,
-
-                `💰 Итого: <b>${totalPrice} руб.</b>`
-
-            ].join('\n');
-
-
-
-            try {
-
-                if(process.env.STATUS === 'release'){
-
-                    await sendTelegramMessage(telegramMessage);
-
+                const products = {};
+                const names = { photo: 'Фото', holst: 'Холст', magnit: 'Магнит', poster: 'Постер' };
+                for (const photo of photos) {
+                    if (photo.amount > 0) {
+                        const uploaded = await File.count({ where: { photoId: photo.id, type: { [Op.ne]: 'dir' } }, transaction });
+                        if (uploaded < photo.amount) {
+                            throw Object.assign(new Error('Загрузка заказа не завершена'), { status: 409 });
+                        }
+                    }
+                    const key = `${names[photo.type] || photo.type || 'Товар'} ${photo.format || ''}`.trim();
+                    products[key] = (products[key] || 0) + Number(photo.amount || 0) * Number(photo.copies || 1);
                 }
 
-            } catch (error) {
-
-                console.error(`Telegram: не удалось отправить заказ №${order.order_number}`, error);
-
+                // Блокировка заказа сериализует повторные запросы завершения.
+                await LogUser.create({ event, eventType: 'info', orderId: order.id }, { transaction });
+                return { order, products };
+            });
+            if (notification && process.env.STATUS === 'release') {
+                const { order, products } = notification;
+                const escape = value => String(value).replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
+                const total = (Number(order.price || 0) + Number(order.price_deliver || 0)).toFixed(2);
+                await sendTelegramMessage([
+                    `➕ <b>Новый заказ №${order.order_number}</b>`,
+                    `👤 ${escape(order.FIO || '—')}`,
+                    ...Object.entries(products).map(([name, amount]) => `▫️ ${escape(name)} — <b>${amount} шт.</b>`),
+                    `💰 Итого: <b>${total} руб.</b>`
+                ].join('\n'));
             }
-
-
-
             return res.json({ success: true });
-
-
-
         } catch (error) {
-
+            if (error.status) return res.status(error.status).json({ message: error.message });
             console.error('Ошибка завершения загрузки заказа:', error);
-
             return res.status(500).json({ message: 'Ошибка завершения загрузки заказа' });
-
         }
-
     }
-
-
 
     async telegramWebhook(req,res){
 
@@ -346,31 +239,12 @@ class orderController{
 
 
 
-    async updateUserAdress(req,res){
-
-       const id = req.params.id;
-
-      const { FIO, typePost, postCode, city, adress, oblast } = req.body;
-
-
-
-      await User.update(
-
-          { FIO, typePost, postCode, city, adress, oblast },
-
-          { where: { id } }
-
-      );
-
-
-
-      const updatedUser = await User.findByPk(id);
-
-      return res.json(updatedUser.dataValues);
-
+    async updateUserAdress(req, res) {
+        try {
+            const user = await userAccess.updateUser(req.user.id, req.params.id, userAccess.profileData(req.body));
+            return res.json(user);
+        } catch (error) { return userAccess.sendUserError(res, error); }
     }
-
-
 
 async getAll(req, res) {
     const orders = await Order.findAll({
@@ -685,12 +559,17 @@ async getAll(req, res) {
 
     async getOneUser(req,res){
 
-        const {phone} = req.body
+        const { phone } = req.body;
+        const staff = userAccess.isStaff(req.account);
+        if (!staff && phone !== undefined && phone !== req.account.phone) {
+            return res.status(403).json({ message: 'Недостаточно прав' });
+        }
+        if (staff && phone !== undefined && (typeof phone !== 'string' || !phone.trim())) {
+            return res.status(400).json({ message: 'Некорректный номер телефона' });
+        }
 
         const user = await User.findOne({
-
-            where: { phone: phone },
-
+            where: staff && phone !== undefined ? { phone } : { id: req.user.id },
             attributes: {exclude: ['aboutUser']},
 
             include: [
@@ -792,19 +671,21 @@ async markProcessed(req, res) {
     }
 }
 
-    async updateStatus(req,res){
-
-        const id = req.params.id
-
-        const {status} = req.body
-
-        const order = await Order.update({status: status}, {where: {id:id}})
-
-        return res.json(order)
-
+    async updateStatus(req, res) {
+        const { status } = req.body;
+        if (!(typeof status === 'number' && Number.isInteger(status) && status >= 0 && status <= 8)
+            && !(typeof status === 'string' && /^[0-8]$/.test(status))) {
+            return res.status(400).json({ message: 'Некорректный статус заказа' });
+        }
+        try {
+            const result = await Order.update({ status: Number(status) }, { where: { id: req.params.id } });
+            if (!result[0]) return res.status(404).json({ message: 'Заказ не найден' });
+            return res.json(result);
+        } catch (error) {
+            console.error('Ошибка изменения статуса:', error);
+            return res.status(500).json({ message: 'Ошибка изменения статуса заказа' });
+        }
     }
-
-
 
     async updateOrder(req, res) {
 
@@ -824,7 +705,7 @@ async markProcessed(req, res) {
 
             is_sms_error, is_sms_add, is_sms_send,
 
-            is_sms_pay, date_sent, isPayment
+            is_sms_pay, date_sent
 
         } = req.body
 
@@ -871,6 +752,17 @@ async markProcessed(req, res) {
             }
 
 
+
+            if (main_dir_id !== undefined && main_dir_id !== order.main_dir_id) {
+                throw Object.assign(new Error('Папка привязывается при создании папки заказа'), { status: 403 });
+            }
+            if (!userAccess.isStaff(req.account)) {
+                if (order.userId !== req.user.id || (phoneUser !== undefined && phoneUser !== req.account.phone)) {
+                    throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
+                }
+                await transaction.commit();
+                return res.json({ id: order.id, userId: order.userId, photos: null });
+            }
 
             savedOrderId = order.id
 
@@ -940,6 +832,7 @@ async markProcessed(req, res) {
 
 
 
+                    userAccess.assertCanEdit(req.account, targetUser);
                     targetUserId = targetUser.id
 
                 }
@@ -958,11 +851,11 @@ async markProcessed(req, res) {
 
                 codeOutside, price, price_deliver,
 
-                other, notes, main_dir_id, origin,
+                other, notes, origin,
 
                 is_sms_error, is_sms_add, is_sms_send,
 
-                is_sms_pay, date_sent, isPayment
+                is_sms_pay, date_sent
 
             }
 
@@ -1193,7 +1086,7 @@ savedPhotoResults.push({
 
             return res.status(error.status || 500).json({
 
-                message: error.status === 400
+                message: error.status
 
                     ? error.message
 
@@ -1261,29 +1154,32 @@ savedPhotoResults.push({
 
 async toJoinOrder(req, res) {
     const { id, idJoin, other, price } = req.body;
-    const FILEPATH = process.env.FILEPATH;
 
     let emptyJoinDir = null;
+    const movedFolders = [];
+    let committed = false;
 
     try {
-        await sequelize.transaction(async (t) => {
+        await withStorageTransaction(async (t) => {
 
-            // 1. Обновляем заказ
-
-            await Order.update(
-                { other, price },
-                { where: { id }, transaction: t }
-            );
-
-            // 2. Получаем заказы и их папки
-
-            const mainOrder = await Order.findByPk(id, {
-                transaction: t
+            if (!id || !idJoin || id === idJoin) {
+                throw Object.assign(new Error('Укажите два разных заказа'), { status: 400 });
+            }
+            const orders = await Order.findAll({
+                where: { id: [id, idJoin] }, order: [['id', 'ASC']],
+                transaction: t, lock: t.LOCK.UPDATE
             });
-
-            const joinOrder = await Order.findByPk(idJoin, {
-                transaction: t
-            });
+            const mainOrder = orders.find(order => order.id === id);
+            const joinOrder = orders.find(order => order.id === idJoin);
+            if (!mainOrder || !joinOrder) {
+                throw Object.assign(new Error('Заказ не найден'), { status: 404 });
+            }
+            if (mainOrder.userId !== joinOrder.userId) {
+                for (const userId of new Set([mainOrder.userId, joinOrder.userId])) {
+                    if (userId) userAccess.assertCanEdit(req.account, await User.findByPk(userId, { transaction: t }));
+                }
+            }
+            await mainOrder.update({ other, price }, { transaction: t });
 
             const mainDir = await File.findByPk(mainOrder.main_dir_id, {
                 transaction: t
@@ -1303,8 +1199,15 @@ async toJoinOrder(req, res) {
                 transaction: t
             });
 
-            const physicalMainDir = path.join(FILEPATH, mainDir.name);
-            const physicalJoinDir = path.join(FILEPATH, joinDir.name);
+            if (!mainDir || !joinDir || mainDir.id === joinDir.id
+                || (await orderForEntry(mainDir, t))?.id !== id
+                || (await orderForEntry(joinDir, t))?.id !== idJoin) {
+                throw Object.assign(new Error('Папки не принадлежат заказам'), { status: 409 });
+            }
+            storage.entryPath(mainDir);
+            storage.entryPath(joinDir);
+            const mainPath = storage.directoryOf(mainDir);
+            const joinPath = storage.directoryOf(joinDir);
 
             // 4. Переносим каждую подпапку
 
@@ -1316,7 +1219,7 @@ async toJoinOrder(req, res) {
                 let counter = 1;
 
                 while (
-                    await pathExists(path.join(physicalMainDir, newSubdirName)) ||
+                    await pathExists(storage.resolvePath(mainPath, newSubdirName, { allowMissing: true, directoryEntry: true })) ||
                     await File.findOne({
                         where: {
                             parent: mainDir.id,
@@ -1331,24 +1234,20 @@ async toJoinOrder(req, res) {
 
                 // 4.2 Физически перемещаем папку
 
-                const physicalOldPath = path.join(
-                    physicalJoinDir,
-                    subdir.name
-                );
-
-                const physicalNewPath = path.join(
-                    physicalMainDir,
-                    newSubdirName
-                );
-
+                if (storage.relativeDirectory(subdir.path) !== joinPath) {
+                    throw Object.assign(new Error('Подпапка не принадлежит заказу'), { status: 409 });
+                }
+                const physicalOldPath = storage.entryPath(subdir);
+                const physicalNewPath = storage.resolvePath(mainPath, newSubdirName, { allowMissing: true, directoryEntry: true });
                 await fs.rename(physicalOldPath, physicalNewPath);
+                movedFolders.push([physicalNewPath, physicalOldPath]);
 
                 // 4.3 Обновляем запись подпапки
 
                 await subdir.update({
                     name: newSubdirName,
                     parent: mainDir.id,
-                    path: mainDir.name
+                    path: mainPath
                 }, {
                     transaction: t
                 });
@@ -1357,7 +1256,7 @@ async toJoinOrder(req, res) {
 
                 await File.update(
                     {
-                        path: `${mainDir.name}/${newSubdirName}`
+                        path: `${mainPath}/${newSubdirName}`
                     },
                     {
                         where: { parent: subdir.id },
@@ -1376,7 +1275,7 @@ async toJoinOrder(req, res) {
             if (remaining.length === 0) {
                 emptyJoinDir = {
                     id: joinDir.id,
-                    path: physicalJoinDir
+                    file: joinDir
                 };
             } else {
                 console.warn(
@@ -1403,11 +1302,12 @@ async toJoinOrder(req, res) {
             });
         });
 
+        committed = true;
         // 8. Удаляем пустую папку после завершения транзакции
 
         if (emptyJoinDir) {
             try {
-                await fs.rmdir(emptyJoinDir.path);
+                await fs.rmdir(storage.entryPath(emptyJoinDir.file));
 
                 await File.destroy({
                     where: { id: emptyJoinDir.id }
@@ -1416,7 +1316,7 @@ async toJoinOrder(req, res) {
             } catch (error) {
                 console.warn(
                     'Не удалось удалить папку объединённого заказа:',
-                    emptyJoinDir.path,
+                    emptyJoinDir.id,
                     error.message
                 );
             }
@@ -1439,6 +1339,13 @@ async toJoinOrder(req, res) {
         return res.json(updatedOrder);
 
     } catch (err) {
+        if (!committed) {
+            for (const [source, target] of movedFolders.reverse()) {
+                try { await fs.rename(source, target); }
+                catch (error) { console.error('Ошибка возврата папки заказа:', error.message); }
+            }
+        }
+        if (err.status) return res.status(err.status).json({ message: err.message });
         console.error('toJoinOrder error:', err);
 
         return res.status(500).json({
@@ -1450,44 +1357,49 @@ async toJoinOrder(req, res) {
 
 
 
-    async deleteOrder(req,res){
-        try{
-            const id=req.params.id;
-            const order=await Order.findOne({where:{id}});
-            if(!order)return res.status(404).json({message:"Заказ не найден"});
-            await Order.destroy({where:{id}});
-            await Photo.destroy({where:{orderId:id}});
-    await LogUser.create({
-        event:'order_deleted',
-        eventType:'info',
-        sessionId:req.body?.sessionId||null,
-        orderId:String(order.order_number),
-        surname:order.FIO||null,
-        phone:order.phone||'0'
-    });
+    async deleteOrder(req, res) {
+        try {
+            const order = await withStorageTransaction(async (transaction, stage) => {
+                const current = await Order.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+                if (!current) throw Object.assign(new Error('Заказ не найден'), { status: 404 });
+                // Личный кабинет использует те же ограничения и для аккаунтов сотрудников.
+                if (req.body?.fromCabinet === true || !userAccess.isStaff(req.account)) {
+                    if (current.userId !== req.user.id) {
+                        throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
+                    }
+                    if (![0, 8].includes(current.status)) {
+                        throw Object.assign(new Error('Заказ в этом статусе удалить нельзя'), { status: 409 });
+                    }
+                }
+                const keepFiles = req.body?.keepFiles === true
+                    && req.body?.fromCabinet !== true && userAccess.isStaff(req.account);
+                if (!keepFiles) await removeOrderFiles(current, transaction, stage);
+                await Order.destroy({ where: { id: current.id }, transaction });
+                await Photo.destroy({ where: { orderId: current.id }, transaction });
+                await LogUser.create({
+                    event: 'order_deleted',
+                    eventType: 'info',
+                    sessionId: req.body?.sessionId || null,
+                    orderId: String(current.order_number),
+                    surname: current.FIO || null,
+                    phone: req.account.phone,
+                    page: req.user.id
+                }, { transaction });
+                return current;
+            });
             return res.json(order);
-        }catch(error){
-            console.error("deleteOrder error:",error);
-            return res.status(500).json({message:"Ошибка удаления заказа"});
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ message: error.message });
+            console.error('Ошибка удаления заказа:', error);
+            return res.status(500).json({ message: 'Ошибка удаления заказа' });
         }
     }
 
-
-
-
-    async deleteUser(req,res){
-
-        const id = req.params.id
-
-        await Adress.destroy({where:{userId: id}})
-
-        const user = await User.destroy({where: {id: id}})
-
-        return res.json(user)
-
+    async deleteUser(req, res) {
+        try {
+            return res.json(await userAccess.deleteUser(req.user.id, req.params.id));
+        } catch (error) { return userAccess.sendUserError(res, error); }
     }
-
-
 
     //для изменения даты заказа
 
@@ -1510,10 +1422,12 @@ async toJoinOrder(req, res) {
     async ordersUser(req, res) {
 
       const id = req.params.id;
+      const staff = userAccess.isStaff(req.account);
+      if (!staff && id !== req.user.id) return res.status(403).json({ message: 'Недостаточно прав' });
 
       const orders = await Order.findAll({
-
         where: { userId: id },
+        ...(staff ? {} : { attributes: { exclude: ['notes'] } }),
 
         include: [{ model: Photo }],
 
@@ -1530,39 +1444,10 @@ async toJoinOrder(req, res) {
 
 
     async changeAboutUser(req, res) {
-
-      try {
-
-        const id = req.params.id;
-
-        const {aboutUser}  = req.body;
-
-        const [updated] = await User.update(
-
-          { aboutUser },
-
-          { where: { id: id } }
-
-        );
-
-
-
-        if (updated === 0) {
-
-          return res.status(404).json({ error: 'Пользователь не найден' });
-
-        }
-
-
-
-        return res.json({ success: true });
-
-      } catch (error) {
-
-        return res.status(500).json({ error: error.message });
-
-      }
-
+        try {
+            await userAccess.updateUser(req.user.id, req.params.id, { aboutUser: req.body.aboutUser }, { staffOnly: true });
+            return res.json({ success: true });
+        } catch (error) { return userAccess.sendUserError(res, error); }
     }
 
 

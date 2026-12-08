@@ -137,14 +137,14 @@ export const TableRow = ({
         '#CBD5E1'
     ];
 
-    const ChangeStatus = event => {
-        $host.put(`api/order/updateStatus/${order.id}`, {
-            status: event.target.value
-        });
-
-        dispatch(
-            updateOrderStatus(order.id, event.target.value)
-        );
+    const ChangeStatus = async event => {
+        const status = Number(event.target.value);
+        try {
+            await $host.put(`api/order/updateStatus/${order.id}`, { status });
+            dispatch(updateOrderStatus(order.id, status));
+        } catch (error) {
+            window.alert(error.response?.data?.message || 'Не удалось изменить статус заказа');
+        }
     };
 
     const formatPhoneNumber = phoneNumberString => {

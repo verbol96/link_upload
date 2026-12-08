@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { sendSms } from "../../http/authApi";
-import { $host } from "../../http";
+import { requestSmsCode, login } from "../../http/authApi";
 
 export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, setPhoneError }) => {
-    const [codeSMS, setCodeSMS] = useState(null)
     const [codeCheck, setCodeCheck] = useState('')
     const [isFormSms, setIsFormSms] = useState(false)
     const [isSendSMS, setIsSendSMS] = useState(false)
     const [tik, setTik] = useState(60)
     const codeInputRef = useRef(null)
+    const pending = useRef(false)
+    const [busy, setBusy] = useState(false)
 
     useEffect(() => {
         if (!isFormSms) return;
@@ -41,27 +41,41 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
     }, [isSendSMS, tik]);
 
     const sendSMS = async () => {
-        const code = Math.floor(1000 + Math.random() * 9000);
-        setCodeSMS(code)
-        setIsSendSMS(true)
-        setTik(60)
+        if (pending.current) return false;
+        pending.current = true;
+        setBusy(true);
+        try {
+            const result = await requestSmsCode(phone);
+            setCodeCheck(result.devCode ?? '');
+            setIsSendSMS(true);
+            setTik(result.retryAfter);
+            return true;
+        } catch (error) {
+            const retry = error.response?.data?.retryAfter;
+            if (retry) { setIsSendSMS(true); setTik(retry); }
+            toast.error(error.response?.data?.message || 'Не удалось отправить код');
+            return false;
+        } finally {
+            pending.current = false;
+            setBusy(false);
+        }
+    };
 
-        const isLocal = $host.defaults.baseURL?.includes('localhost')
-            || $host.defaults.baseURL?.includes('192.168')
-            || $host.defaults.baseURL?.includes('127.0.0.1');
-
-        if (isLocal) setCodeCheck(String(code))
-        else await sendSms(phone, `${code} - код для подтверждения`)
-    }
-
-    const ClickBtn = () => {
+    const ClickBtn = async () => {
+        if (pending.current) return;
         if (isFormSms) {
-            if (codeSMS === Number(codeCheck)) {
-                upload();
-            } else {
-                toast.error('Неверный код', {
-                    description: 'Проверьте код из СМС или запросите новый',
-                });
+            if (!/^\d{4}$/.test(codeCheck)) return;
+            pending.current = true;
+            setBusy(true);
+            try {
+                await login(phone, codeCheck);
+                setIsFormSms(false);
+                await upload();
+            } catch (error) {
+                toast.error(error.response?.data?.message || 'Не удалось подтвердить код');
+            } finally {
+                pending.current = false;
+                setBusy(false);
             }
             return;
         }
@@ -80,12 +94,11 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
         const validCodes = ["25", "29", "33", "44"];
 
         if (validCodes.includes(code1)) {
-            if (isAuth) {
+            if (isAuth || localStorage.getItem('token')) {
                 if (!beforeSubmit || beforeSubmit(upload)) upload();
             } else {
                 const continueWithSms = async () => {
-                    await sendSMS();
-                    setIsFormSms(true);
+                    if (await sendSMS()) setIsFormSms(true);
                 };
                 if (!beforeSubmit || beforeSubmit(continueWithSms)) continueWithSms();
             }
@@ -100,11 +113,12 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
     };
 
     const closeSms = () => {
+        if (pending.current) return;
         setIsFormSms(false);
         setCodeCheck('');
     };
 
-    const isCodeValid = codeSMS === Number(codeCheck) && codeCheck !== '';
+    const isCodeValid = codeCheck.length === 4;
 
     return (
         <>
@@ -112,6 +126,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                 <button
                     type="button"
                     onClick={ClickBtn}
+                    disabled={busy}
                     className="w-full md:w-auto md:min-w-[220px] h-11 px-6 rounded-lg
                             bg-[#274C77] hover:bg-[#1E3A5D] text-white
                             text-[13px] font-medium transition-colors"
@@ -190,10 +205,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
 
                                 {codeCheck !== '' && (
                                     <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                                        <i className={`bi ${isCodeValid
-                                            ? 'bi-check-circle-fill text-[#274C77]'
-                                            : codeCheck.length === 4 ? 'bi-x-circle text-red-500' : 'bi-circle text-slate-300'
-                                            } text-[16px]`} />
+                                        <i className="bi bi-circle text-slate-300 text-[16px]" />
                                     </span>
                                 )}
                             </div>
@@ -201,7 +213,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
 
                         <button
                             type="button"
-                            disabled={!isCodeValid}
+                            disabled={!isCodeValid || busy}
                             onClick={ClickBtn}
                             className="mt-2 w-full h-12 rounded-xl
                                     bg-[#274C77] hover:bg-[#1E3A5D] text-white
@@ -214,7 +226,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                         <button
                             type="button"
                             onClick={sendSMS}
-                            disabled={isSendSMS}
+                            disabled={isSendSMS || busy}
                             className="mt-0.5 w-full h-9 rounded-lg
                                     text-[12px] font-medium text-slate-700
                                     hover:bg-slate-50 transition

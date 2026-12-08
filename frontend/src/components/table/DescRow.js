@@ -7,7 +7,7 @@ import _ from 'lodash';
 import Fuse from 'fuse.js';
 import SearchBar from './SearchBar';
 import SearchBarMain from './SearchBarMain';
-import { deleteFile, getFiles, getFilesPhotosId, uploadFiles } from '../../http/cloudApi';
+import { getFiles, getFilesPhotosId, uploadFiles } from '../../http/cloudApi';
 import { sendSms } from '../../http/authApi';
 import { $host } from '../../http';
 import { Button } from '../../ui/button';
@@ -516,17 +516,15 @@ const SaveData = async () => {
         })
     }
 }
-  const DeleteOrder = async() => {
-    const userConfirmation = window.confirm("Вы уверены, что хотите удалить этот заказ?");
-    if (userConfirmation) {
-      await deleteOrder(order.id);
+  const DeleteOrder = async () => {
+    if (!window.confirm('Вы уверены, что хотите удалить этот заказ?')) return;
+    const keepFiles = order.origin === 'website' && order.main_dir_id
+      && !window.confirm('Удалить файлы заказа с сервера?');
+    try {
+      await deleteOrder(order.id, undefined, false, Boolean(keepFiles));
       dispatch(deleteOrderId(order.id));
-      if(order.origin === 'website'){
-        const userConfirmation1 = window.confirm("Удалить файлы заказа с сервера?");
-        if (userConfirmation1) {
-          await deleteFile(order.main_dir_id)
-        }
-      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Не удалось удалить заказ');
     }
   };
   const SmsError = async() =>{
@@ -1050,9 +1048,6 @@ const CheckInvoices = async () => {
                 toast.info(`Статус: ${statusText}`);
                 return;
             }
-await queueOrderSave(order.id, {
-    isPayment: 'paid'
-});
 dispatch(updateOrderAction(order.id, {
     isPayment: 'paid'
 }));

@@ -14,6 +14,11 @@ const myFilesService = require('./services/myFilesService');
 
 const app = express()
 const PORT = process.env.PORT
+const localSms = process.argv.includes('--local-sms');
+if (localSms && (process.env.STATUS === 'release' || process.env.NODE_ENV === 'production')) {
+    throw new Error('Локальный режим SMS недоступен в production');
+}
+app.locals.localSms = localSms;
 
 app.use(fileUpload({
     defCharset: 'utf8',
@@ -36,6 +41,8 @@ app.use(cors({
         : [
             'http://localhost:3000',
             'http://localhost:5173',
+            'http://127.0.0.1:3000',
+            'http://127.0.0.1:5173',
             'http://192.168.1.2:3000',
             'http://192.168.8.167:3000'
         ]
@@ -87,8 +94,9 @@ const start = async () => {
         );
         cleanupTimer.unref();
 
-        server.listen(PORT, () => {
+        server.listen({ port: PORT, host: localSms ? '127.0.0.1' : undefined }, () => {
             console.log(`${process.env.STATUS === 'release' ? ' Server' : 'Local server'} started on port ${PORT}`);
+            if (localSms) console.log('Локальные SMS-коды включены. Отправка кодов через SMS.by отключена.');
             //startTelegramPolling();
         });
 

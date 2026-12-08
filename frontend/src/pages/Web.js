@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react"
 import { useSelector } from "react-redux"
 import { v4 as uuidv4 } from 'uuid'
 import { uploadFiles, createDir } from "../http/cloudApi"
-import { getSettings, updateOrder } from "../http/dbApi"
+import { getSettings } from "../http/dbApi"
 import { NavBar } from "../components/admin/NavBar"
 import { ContactForm } from "../components/web/ContactForm"
 import { PageAfterUpload } from "../components/web/PageAfterUpload"
@@ -331,8 +331,6 @@ const upload = async (freeMagnet = null) => {
             codeOutside: '',
             oblast: ['R', 'R1', 'R2'].includes(typePost) ? oblast : '',
             raion: '',
-            auth: isAuth,
-            phoneUser: user.phone,
             status: 0,
             origin: 'website'
         };
@@ -366,21 +364,8 @@ const upload = async (freeMagnet = null) => {
         };
 
         const MainDir = await createDir(
-            typePostName() + (orderNumber % 1000)
+            typePostName() + (orderNumber % 1000), undefined, userData.id
         );
-
-        // ===== Обновление заказа =====
-
-        stage = 'order_update';
-
-        const newUserData = {
-            ...userData,
-            main_dir_id: MainDir.id,
-            phoneUser: userData.user.phone,
-            photo: userData.photos
-        };
-
-        await updateOrder(userData.id, newUserData);
 
         // ===== Загрузка фотографий =====
 

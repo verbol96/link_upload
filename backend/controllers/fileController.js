@@ -1,33 +1,105 @@
-const {User, File, Photo, Order} = require('../models/models')
-require('dotenv').config()
-const FileService = require('../services/fileService')
-const fs = require('fs')
-const JSZip = require('jszip')
-const path = require('path');
-const mime = require('mime-types');
+const { File, Order } = require('../models/models');
+const storage = require('../services/fileService');
+const { checkId, orderForEntry, photoOrder, tree, withStorageTransaction } = require('../services/orderFilesService');
+const { isStaff } = require('../services/userAccessService');
+const fs = require('fs');
+const JSZip = require('jszip');
 const sharp = require('sharp');
 const moment = require('moment-timezone');
-const { where } = require('sequelize')
+const { ROOT_FOLDER_ID, fail } = storage;
+
+function fileError(res, error, message) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
+    console.error(message, error.message);
+    return res.status(500).json({ message });
+}
+
+async function findEntry(id, transaction) {
+    const file = await File.findByPk(checkId(id), { transaction });
+    if (!file) fail(404, 'Файл или папка не найдены');
+    return file;
+}
+
+function checkOwner(req, order) {
+    if (!order || (!isStaff(req.account) && order.userId !== req.user.id)) {
+        fail(403, 'Файл или папка не принадлежит вашему заказу');
+    }
+}
+
+function downloadSize(value) {
+    if (value === undefined) return 2 * 1024 * 1024 * 1024;
+    const size = Number(value);
+    if (!Number.isSafeInteger(size) || size <= 0) fail(400, 'Некорректный размер части');
+    return Math.min(size, 2 * 1024 * 1024 * 1024);
+}
+
+async function downloadParts(file, maxSize) {
+    const parts = [];
+    let items = [];
+    let size = 0;
+    for (const item of await tree(file)) {
+        if (item.entry.type === 'dir') continue;
+        const bytes = Math.max(Number(item.entry.size) || 0, 0);
+        if (size + bytes > maxSize && items.length) {
+            parts.push(items);
+            items = [];
+            size = 0;
+        }
+        items.push(item);
+        size += bytes;
+    }
+    if (items.length) parts.push(items);
+    return parts;
+}
 
 class fileController {
-    async createDir(req, res){
-        try { 
-            const {name, type, parent} = req.body
-            let file
-            if(parent){
-                const parentFile = await File.findOne({where:{id: parent}})
-                const path = `${parentFile.name}`
-                const newName = await FileService.createdDir(name, path)
-                file = await File.create({name: newName.name, type, parent, path})
-            }else{
-                await FileService.createdDir(name)
-                file = await File.create({name, type, parent: '00000000-0000-0000-0000-000000000000', isDownload: false})
-            } 
-            return res.json(file)
+    async createDir(req, res) {
+        try {
+            const { name, parent, orderId } = req.body;
+            const result = await withStorageTransaction(async (transaction, stage) => {
+                let order;
+                let directory = '';
+                if (parent) {
+                    if (orderId !== undefined) fail(400, 'ID заказа нужен только для корневой папки');
+                    const folder = await findEntry(parent, transaction);
+                    directory = storage.directoryOf(folder);
+                    if (!isStaff(req.account)) {
+                        order = await orderForEntry(folder, transaction);
+                        checkOwner(req, order);
+                        if (order.status !== 0 || order.origin !== 'website') fail(409, 'Заказ закрыт для загрузки');
+                    }
+                } else if (orderId !== undefined) {
+                    order = await Order.findByPk(checkId(orderId), { transaction, lock: transaction.LOCK.UPDATE });
+                    checkOwner(req, order);
+                    if (!isStaff(req.account) && (order.status !== 0 || order.origin !== 'website')) {
+                        fail(409, 'Заказ закрыт для загрузки');
+                    }
+                    if (order.main_dir_id) {
+                        const existing = await findEntry(order.main_dir_id, transaction);
+                        if (existing.type !== 'dir' || existing.parent !== ROOT_FOLDER_ID
+                            || (await orderForEntry(existing, transaction))?.id !== order.id) fail(409, 'Папка не принадлежит заказу');
+                        storage.entryPath(existing);
+                        return existing;
+                    }
+                } else if (!isStaff(req.account)) {
+                    fail(403, 'Укажите свой заказ');
+                }
+
+                const siblings = await File.findAll({
+                    where: { parent: parent || ROOT_FOLDER_ID }, attributes: ['name'], transaction
+                });
+                const created = storage.createdDir(name, directory, new Set(siblings.map(file => file.name)));
+                stage({ restore: () => fs.rmdirSync(created.path), finish() {} });
+                const folder = await File.create({
+                    name: created.name, type: 'dir', path: directory, parent: parent || ROOT_FOLDER_ID, isDownload: false
+                }, { transaction });
+                if (!parent && order) await order.update({ main_dir_id: folder.id }, { transaction });
+                return folder;
+            });
+            return res.json(result);
         } catch (error) {
-            console.log(error)
-            return res.status(400).json(error)
-        }  
+            return fileError(res, error, 'Ошибка создания папки');
+        }
     }
 
     async getFiles(req,res){
@@ -79,101 +151,56 @@ class fileController {
         }
     }
 
-    async uploadFiles(req,res){
+    async uploadFiles(req, res) {
         try {
-            const file = req.files.file
-            const fileId = req.body.id
-            const fileName = req.body.fileName
-            file.name = fileName
-            
-            const parent = await File.findOne({where:{id: req.body.parent}})
-            let filePath = `${process.env.FILEPATH}/${parent.path}/${parent.name}/${file.name}`;
-            let fileExists = fs.existsSync(filePath);
-            let count = 1;
-            let newFileName =   fileName  
-
-            while (fileExists) {
-                const fileNameWithoutExtension = file.name.split('.').slice(0, -1).join('.');
-                const fileExtension = file.name.split('.').pop();
-                newFileName = `${fileNameWithoutExtension} (${count}).${fileExtension}`;
-                filePath = `${process.env.FILEPATH}/${parent.path}/${parent.name}/${newFileName}`;
-                fileExists = fs.existsSync(filePath);
-                count++;
-            }
-
-            await file.mv(filePath);
-            const type = file.name.split('.').pop()
-            
-            const dbFile = {
-                name: newFileName,
-                type,
-                size: file.size,
-                path:  `${parent.path}/${parent.name}`,
-                parent: parent.id,
-                photoId: fileId
-            }
-
-            const fileFull = await File.create(dbFile)
-            return res.json(fileFull)
-            
+            const file = req.files?.file;
+            if (!file || Array.isArray(file) || !Buffer.isBuffer(file.data) || file.truncated
+                || file.size <= 0 || file.data.length !== file.size) fail(400, 'Загрузите один непустой файл');
+            const fileName = storage.safeName(req.body.fileName);
+            const result = await withStorageTransaction(async (transaction, stage) => {
+                const folder = await findEntry(req.body.parent, transaction);
+                const order = await photoOrder(req.body.id, transaction);
+                checkOwner(req, order);
+                if ((await orderForEntry(folder, transaction))?.id !== order.id) {
+                    fail(403, 'Папка и позиция относятся к разным заказам');
+                }
+                if (!isStaff(req.account) && (order.status !== 0 || order.origin !== 'website')) {
+                    fail(409, 'Заказ закрыт для загрузки');
+                }
+                const directory = storage.directoryOf(folder);
+                const siblings = await File.findAll({ where: { parent: folder.id }, attributes: ['name'], transaction });
+                const saved = await storage.writeFile(directory, fileName, file.data, new Set(siblings.map(entry => entry.name)));
+                stage({ restore: () => fs.unlinkSync(saved.path), finish() {} });
+                return File.create({
+                    name: saved.name, type: storage.fileType(saved.name),
+                    size: file.size, path: directory, parent: folder.id, photoId: req.body.id
+                }, { transaction });
+            });
+            return res.json(result);
         } catch (error) {
-            console.log(error)
-            return res.status(500).json({message: "ошибка загрузки"})
+            return fileError(res, error, 'Ошибка загрузки');
         }
     }
 
-    async deleteFile(req,res){
+    async deleteFile(req, res) {
         try {
-            
-            const file = await File.findOne({where:{id: req.query.id}})
-            if(!file) return res.status(400).json({message: "файл не найден"})
-    
-            if(file.type==='dir'){
-    
-                const DeleteDir = async(id, fileMain)=>{
-                    const files = await File.findAll({where: {parent: id}})
-    
-                    for await(const el of files){
-                        
-                        if(el.type==='dir'){
-                            
-                            await DeleteDir(el.id, el)
-                            
-                        }else{
-                            await File.destroy({where:{id: el.id}})
-                            try {
-                                FileService.deleteFile(el)
-                            } catch (error) {
-                                console.error(`Error deleting file ${el.id}: ${error}`)
-                            }
-                        }
-                    }
-                    await File.destroy({where:{id: fileMain.id}})
-                    try {
-                        FileService.deleteFile(fileMain)
-                    } catch (error) {
-                        console.error(`Error deleting directory ${fileMain.id}: ${error}`)
-                    }
+            await withStorageTransaction(async (transaction, stage) => {
+                const file = await findEntry(req.query.id, transaction);
+                await orderForEntry(file, transaction);
+                const files = (await tree(file, transaction)).map(item => item.entry);
+                const ids = files.map(entry => entry.id);
+                const linked = await Order.findAll({ where: { main_dir_id: ids }, transaction });
+                if (linked.some(order => order.main_dir_id !== file.id) || linked.length > 1) {
+                    fail(409, 'Папка содержит другой заказ');
                 }
-    
-                await DeleteDir(file.id, file)
-    
-                
-                return res.json({message:'дирректория удалена'})
-            }else{
-                
-                await File.destroy({where:{id: file.id}})
-                try {
-                    FileService.deleteFile(file)
-                } catch (error) {
-                    console.error(`Error deleting file ${file.id}: ${error}`)
-                }
-                return res.json({message:"файл удален"})
-            }
-            
+                for (const entry of files) storage.entryPath(entry, true);
+                stage(storage.stageRemoval([file]));
+                if (linked.length) await linked[0].update({ main_dir_id: null }, { transaction });
+                await File.destroy({ where: { id: ids }, transaction });
+            });
+            return res.json({ message: 'Файл или папка удалены' });
         } catch (error) {
-            console.log(error)
-            return res.status(400).json({message: "ошибка при удалении"})
+            return fileError(res, error, 'Ошибка удаления');
         }
     }
 
@@ -222,261 +249,98 @@ class fileController {
 
     async downloadFile(req, res) {
         try {
-            const file = await File.findOne({ where: { id: req.query.id } });
+            const file = await findEntry(req.query.id);
+            await orderForEntry(file);
+            const maxSize = downloadSize(req.query.maxSize);
+            const part = req.query.part === undefined ? 1 : Number(req.query.part);
+            if (!Number.isSafeInteger(part) || part < 1) fail(400, 'Некорректный номер части');
 
-            if (!file) {
-                return res.status(404).json({ message: 'файл не найден' });
-            }
-
-            const maxSize = Number(req.query.maxSize) || 2 * 1024 * 1024 * 1024;
-            const partNumber = Number(req.query.part) || 1;
-
-            // ================================================================
-            // === ОДИНОЧНЫЙ ФАЙЛ — ОТДАЁМ КАК ЕСТЬ, БЕЗ ZIP ===
-            // ================================================================
             if (file.type !== 'dir') {
-                const fullPath = `${process.env.FILEPATH}/${file.path}/${file.name}`;
-
-                if (!fs.existsSync(fullPath)) {
-                    return res.status(404).json({ message: 'файл не найден на диске' });
-                }
-
-                await File.update({ isDownload: true }, { where: { id: file.id } });
-
-                const stat = fs.statSync(fullPath);
-
-                res.setHeader('Content-Length', stat.size);
-                res.setHeader(
-                    'Content-Disposition',
-                    `attachment; filename="${encodeURIComponent(file.name)}"`
-                );
+                storage.entryPath(file);
+                await file.update({ isDownload: true });
+                const fullPath = storage.entryPath(file);
+                const fd = fs.openSync(fullPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+                const stream = fs.createReadStream(fullPath, { fd });
+                res.setHeader('Content-Length', fs.fstatSync(fd).size);
+                res.attachment(file.name);
                 res.setHeader('Cache-Control', 'no-cache');
-
-                const stream = fs.createReadStream(fullPath, {
-                    highWaterMark: 64 * 1024,
-                });
-
-                stream.on('error', (err) => {
-                    console.error('Ошибка стрима:', err);
-                    if (!res.headersSent) {
-                        res.status(500).json({ message: 'ошибка чтения файла' });
-                    } else {
-                        res.end();
+                stream.on('error', error => {
+                    if (res.headersSent) res.destroy(error);
+                    else {
+                        res.removeHeader('Content-Length');
+                        fileError(res, error, 'Ошибка чтения файла');
                     }
                 });
-
-                stream.pipe(res);
-                return;
+                res.on('close', () => stream.destroy());
+                return stream.pipe(res);
             }
 
-            // ================================================================
-            // === ПАПКА — СОБИРАЕМ ZIP ===
-            // ================================================================
-
-            // Собираем все файлы рекурсивно
-            const filesToZip = [];
-            const collectFiles = async (parentId, relativePath) => {
-                const children = await File.findAll({ where: { parent: parentId } });
-                for (const child of children) {
-                    if (child.type === 'dir') {
-                        const newPath = relativePath
-                            ? `${relativePath}/${child.name}`
-                            : child.name;
-                        await collectFiles(child.id, newPath);
-                    } else {
-                        filesToZip.push({
-                            name: child.name,
-                            path: child.path,
-                            size: Number(child.size) || 0,
-                            relativePath,
-                        });
-                    }
-                }
-            };
-            await collectFiles(file.id, '');
-
-            if (filesToZip.length === 0) {
-                return res.status(400).json({ message: 'нет файлов для скачивания' });
-            }
-
-            // Делим на части по весу
-            const parts = [];
-            let currentPart = { sizeBytes: 0, files: [] };
-
-            for (const f of filesToZip) {
-                if (
-                    currentPart.sizeBytes + f.size > maxSize &&
-                    currentPart.files.length > 0
-                ) {
-                    parts.push(currentPart);
-                    currentPart = { sizeBytes: 0, files: [] };
-                }
-                currentPart.files.push(f);
-                currentPart.sizeBytes += f.size;
-            }
-            if (currentPart.files.length > 0) parts.push(currentPart);
-
-            // Берём нужную часть
-            const targetPart = parts[partNumber - 1];
-            if (!targetPart) {
-                return res.status(400).json({ message: 'часть не найдена' });
-            }
-
-            // === СОБИРАЕМ ZIP ===
+            storage.entryPath(file);
+            const parts = await downloadParts(file, maxSize);
+            const entries = parts[part - 1];
+            if (!entries) fail(400, 'Часть не найдена');
             const zip = new JSZip();
-
-            for (const f of targetPart.files) {
-                const fullPath = `${process.env.FILEPATH}/${f.path}/${f.name}`;
-
-                if (!fs.existsSync(fullPath)) {
-                    console.warn(`Файл не найден на диске: ${fullPath}`);
-                    continue;
-                }
-
-                const buffer = fs.readFileSync(fullPath);
-
-                if (f.relativePath) {
-                    const folder = zip.folder(f.relativePath);
-                    folder.file(f.name, buffer);
-                } else {
-                    zip.file(f.name, buffer);
+            for (const { entry, relativePath } of entries) {
+                try {
+                    const content = fs.readFileSync(storage.entryPath(entry), {
+                        flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
+                    });
+                    zip.file([relativePath, entry.name].filter(Boolean).join('/'), content);
+                } catch (error) {
+                    if (error.status !== 404) throw error;
                 }
             }
-
-            await File.update({ isDownload: true }, { where: { id: file.id } });
-
             const content = await zip.generateAsync({ type: 'nodebuffer' });
-
-            const downloadPath = `${process.env.FILEPATH}/download_${file.id}_part${partNumber}.zip`;
-            fs.writeFileSync(downloadPath, content);
-
-            const stat = fs.statSync(downloadPath);
-
-            res.setHeader('Content-Length', stat.size);
-            res.setHeader('Content-Type', 'application/zip');
+            await file.update({ isDownload: true });
+            res.attachment(`${file.name}_part${part}.zip`);
             res.setHeader('Cache-Control', 'no-cache');
-            res.setHeader(
-                'Content-Disposition',
-                `attachment; filename="${encodeURIComponent(file.name)}_part${partNumber}.zip"`
-            );
-
-            const stream = fs.createReadStream(downloadPath, {
-                highWaterMark: 64 * 1024,
-            });
-
-            stream.on('error', (err) => {
-                console.error('Ошибка стрима:', err);
-                if (!res.headersSent) {
-                    res.status(500).json({ message: 'ошибка чтения файла' });
-                } else {
-                    res.end();
-                }
-            });
-
-            stream.on('close', () => {
-                fs.unlink(downloadPath, (err) => {
-                    if (err) console.error('Не удалить временный zip:', err);
-                });
-            });
-
-            stream.pipe(res);
-            return;
+            return res.send(content);
         } catch (error) {
-            console.error('downloadFile error:', error);
-            return res.status(400).json({ message: 'ошибка скачивания' });
+            return fileError(res, error, 'Ошибка скачивания');
         }
     }
 
     async getDownloadParts(req, res) {
         try {
-            const file = await File.findOne({ where: { id: req.query.id } });
-
-            if (!file) {
-                return res.status(404).json({ message: 'файл не найден' });
-            }
-
-            const maxSize = Number(req.query.maxSize) || 2 * 1024 * 1024 * 1024;
-
-            // === ПАПКА: считаем части по содержимому ===
-            if (file.type === 'dir') {
-                const allFiles = [];
-
-                const collectFiles = async (parentId) => {
-                    const children = await File.findAll({ where: { parent: parentId } });
-                    for (const child of children) {
-                        if (child.type === 'dir') {
-                            await collectFiles(child.id);
-                        } else {
-                            allFiles.push({
-                                size: Number(child.size) || 0,
-                            });
-                        }
-                    }
-                };
-
-                await collectFiles(file.id);
-
-                if (allFiles.length === 0) {
-                    return res.json({ totalParts: 0 });
-                }
-
-                let totalParts = 0;
-                let currentSize = 0;
-
-                for (const f of allFiles) {
-                    if (currentSize + f.size > maxSize && currentSize > 0) {
-                        totalParts += 1;
-                        currentSize = 0;
-                    }
-                    currentSize += f.size;
-                }
-
-                if (currentSize > 0) totalParts += 1;
-
-                return res.json({ totalParts });
-            }
-
-            // === ОДИНОЧНЫЙ ФАЙЛ: всегда одна часть ===
-            return res.json({ totalParts: 1 });
+            const file = await findEntry(req.query.id);
+            await orderForEntry(file);
+            storage.entryPath(file);
+            const maxSize = downloadSize(req.query.maxSize);
+            const totalParts = file.type === 'dir' ? (await downloadParts(file, maxSize)).length : 1;
+            return res.json({ totalParts });
         } catch (error) {
-            console.error('getDownloadParts error:', error);
-            return res.status(500).json({ message: 'ошибка при подсчёте частей' });
+            return fileError(res, error, 'Ошибка подсчёта частей');
         }
     }
 
-    async deleteFileAll(req,res){
+    async deleteFileAll(req, res) {
         try {
-            await File.destroy({
-                where: {},
-              });
-            // Удаление всех файлов из папки 'file'
-            FileService.deleteFolderContents(process.env.FILEPATH)
-            return res.json({message:'облако очищено'})
-           
+            await withStorageTransaction(async (transaction, stage) => {
+                stage(storage.stageRemoval([], { all: true }));
+                await Order.update({ main_dir_id: null }, { where: {}, transaction });
+                await File.destroy({ where: {}, transaction });
+            }, { purge: true });
+            return res.json({ message: 'Облако очищено' });
         } catch (error) {
-            return res.status(400).json({message: "ошибка при удалении"})
+            return fileError(res, error, 'Ошибка очистки облака');
         }
     }
-    
+
     async displayFile(req, res) {
         try {
-            const file = await File.findOne({
-                where: { id: req.query.id }
-            });
-
-            if (!file || file.type === 'dir') {
-                return res.status(404).json({ message: 'Файл не найден' });
+            const file = await findEntry(req.query.id);
+            if (file.type === 'dir') fail(404, 'Файл не найден');
+            if (!isStaff(req.account)) {
+                const order = await photoOrder(file.photoId);
+                checkOwner(req, order);
+                if ((await orderForEntry(file))?.id !== order.id) fail(403, 'Файл не принадлежит заказу');
             }
-
-            const filePath = path.join(process.env.FILEPATH, file.path, file.name);
-
-            if (!fs.existsSync(filePath)) {
-                return res.status(404).json({ message: 'Файл отсутствует на диске' });
-            }
+            const filePath = storage.entryPath(file);
 
             const size = req.query.size === 'large' ? 2000 : 200;
 
-            const data = await sharp(filePath)
+            const source = fs.readFileSync(filePath, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW });
+            const data = await sharp(source)
                 .rotate()
                 .resize({
                     width: size,
@@ -494,27 +358,27 @@ class fileController {
             return res.send(data);
 
         } catch (error) {
-            console.error('displayFile error:', error);
-            return res.status(500).json({
-                message: 'Не удалось создать миниатюру'
-            });
+            return fileError(res, error, 'Не удалось создать миниатюру');
         }
     }
 
-    async getFilesPhotosId(req,res){
-        const id = req.body.id
-
+    async getFilesPhotosId(req, res) {
         try {
-            const files = await File.findAll({where:{photoId: id}})
-            return res.json(files)
-            
+            const id = checkId(req.body.id);
+            const staff = isStaff(req.account);
+            const order = staff ? null : await photoOrder(id);
+            if (!staff) checkOwner(req, order);
+            const files = await File.findAll({ where: { photoId: id } });
+            if (staff) return res.json(files);
+            const owned = [];
+            for (const file of files) {
+                if ((await orderForEntry(file))?.id === order.id) owned.push(file);
+            }
+            return res.json(owned);
         } catch (error) {
-            console.log(error)
-            return res.status(500).json({message: "не получены файлы"})
+            return fileError(res, error, 'Не удалось получить файлы');
         }
     }
-
 }
 
-
-module.exports = new fileController()
+module.exports = new fileController();

@@ -1,6 +1,5 @@
 const axios = require('axios');
-const {Order} = require('../models/models')
-const { Sequelize } = require('sequelize');
+const {Order, LogUser, sequelize} = require('../models/models')
 require('dotenv').config()
 
 const epApi = axios.create({
@@ -110,17 +109,28 @@ class euroPostController {
   changeStatusEP = async (req, res) => {
     const { list } = req.body;
 
-    if (!Array.isArray(list)) {
-      return res.status(400).json({ error: 'List must be an array' });
+    if (!Array.isArray(list) || list.some(item => typeof item !== 'string')) {
+      return res.status(400).json({ error: 'Передайте список трек-номеров' });
     }
-
+    const numbers = [...new Set(list.map(item => item.trim()).filter(Boolean))];
+    if (numbers.some(number => number.length > 255)) {
+      return res.status(400).json({ error: 'Некорректный трек-номер' });
+    }
     try {
-      for (const item of list) {
-        await Order.update(
-          { status: 6 }, 
-          { where: { codeOutside: item } } 
-        );
-      }
+      await sequelize.transaction(async transaction => {
+        let updated = 0;
+        for (const number of numbers) {
+          const [count] = await Order.update(
+            { status: 6 },
+            { where: { codeOutside: number, typePost: ['E', 'E1'] }, transaction }
+          );
+          updated += count;
+        }
+        await LogUser.create({
+          event: 'ep_status_reconciled', eventType: 'info',
+          phone: req.account.phone, page: req.user.id, photosCount: updated
+        }, { transaction });
+      });
 
       return res.status(200).json('ok');
     } catch (error) {
@@ -156,110 +166,69 @@ class euroPostController {
 
 
 
-  // Функция для получения списка счетов
-  getInvoicesPay = async (req, res) => {
-    const {No} = req.body
-    const token = process.env.TOKEN_PAY;
-    const url1 =  `https://api.express-pay.by/v1/invoices/`;
-      // Выполняем GET-запрос с токеном в URL
-      const { data } = await axios.get(url1, {
-          params: {
-              token: token,
-              AccountNo: No
-          }
-      });
-
-    if(data.Items.length === 0 || !data) return res.status(404).json({ error: 'not found' });
-
-
-    // Формируем URL в зависимости от окружения
-    const url =  `https://api.express-pay.by/v1/invoices/${data.Items[data.Items.length-1].InvoiceNo}/status`
-
-    try {
-        // Выполняем GET-запрос с токеном в URL
-        const { data } = await axios.get(url, {
-            params: {
-                token: token
-            }
-        });
-
-        // Отправляем данные в формате JSON
-        return res.json(data);
-    } catch (error) {
-        // Обработка ошибок
-        console.error('Ошибка при выполнении запроса:', error.response ? error.response.data : error.message);
-        return res.status(500).json({ error: 'Ошибка при выполнении запроса', details: error.message });
+  // Поиск счёта ограничен номером существующего заказа LINK.
+  findInvoiceOrder = async (value, res) => {
+    if (!['string', 'number'].includes(typeof value) || !/^\d+$/.test(String(value))
+        || Number(value) < 1 || Number(value) > 2147483647) {
+      res.status(400).json({ error: 'Некорректный номер заказа' });
+      return null;
     }
-};
+    const order = await Order.findOne({ where: { order_number: Number(value) } });
+    if (!order) res.status(404).json({ error: 'Заказ не найден' });
+    return order;
+  };
 
-addInvoicesPay = async (req, res) => {
+  getInvoicesPay = async (req, res) => {
+    const token = process.env.TOKEN_PAY;
+    const url = 'https://api.express-pay.by/v1/invoices/';
+    try {
+      const order = await this.findInvoiceOrder(req.body.No, res);
+      if (!order) return;
+      const { data: invoices } = await axios.get(url, { params: { token, AccountNo: order.order_number } });
+      const invoice = invoices?.Items?.at(-1);
+      if (!invoice?.InvoiceNo) return res.status(404).json({ error: 'Счёт не найден' });
+      const { data } = await axios.get(`${url}${encodeURIComponent(invoice.InvoiceNo)}/status`, { params: { token } });
+      if (['3', '6'].includes(String(data.Status))) {
+        await Order.update({ isPayment: 'paid' }, { where: { id: order.id } });
+      }
+      return res.json(data);
+    } catch (error) {
+      return res.status(502).json({ error: 'Не удалось проверить счёт' });
+    }
+  };
+
+  addInvoicesPay = async (req, res) => {
     const { AccountNo, Amount, Info } = req.body;
     const token = process.env.TOKEN_PAY;
-    const isTest = false;
-
-    const url = isTest
-        ? `https://sandbox-api.express-pay.by/v1/invoices/`
-        : `https://api.express-pay.by/v1/invoices/`;
-
-    const dataInvoices = {
-        AccountNo,
-        Amount,
-        Currency: "933",
-        Info,
-    };
-
     try {
-        const { data } = await axios.post(url, dataInvoices, {
-            params: { token },
-        });
-
-        // ⬇️ ДОБАВЛЯЕМ: обновляем isPayment в БД
-        if (data && data.InvoiceNo) {
-            await Order.update(
-                { isPayment: 'wait' },
-                { where: { order_number: AccountNo } }
-            );
-        }
-
-        return res.json(data);
+      const order = await this.findInvoiceOrder(AccountNo, res);
+      if (!order) return;
+      const { data } = await axios.post('https://api.express-pay.by/v1/invoices/',
+        { AccountNo: order.order_number, Amount, Currency: '933', Info }, { params: { token } });
+      if (data?.InvoiceNo) await Order.update({ isPayment: 'wait' }, { where: { id: order.id } });
+      return res.json(data);
     } catch (error) {
-        console.error('Ошибка при выполнении запроса:', error.response ? error.response.data : error.message);
-        return res.status(500).json({ error: 'Ошибка при выполнении запроса', details: error.message });
+      return res.status(502).json({ error: 'Не удалось создать счёт' });
     }
-};
+  };
 
-delInvoicesPay = async (req, res) => {
-    const { InvoiceNo } = req.body;
+  delInvoicesPay = async (req, res) => {
+    // Поле InvoiceNo в запросе интерфейса содержит номер заказа.
     const token = process.env.TOKEN_PAY;
-
-    const url1 = `https://api.express-pay.by/v1/invoices/`;
-
-    const { data: data1 } = await axios.get(url1, {
-        params: {
-            token,
-            AccountNo: InvoiceNo,
-        },
-    });
-
-    const url = `https://api.express-pay.by/v1/invoices/${data1.Items[0].InvoiceNo}`;
-
+    const url = 'https://api.express-pay.by/v1/invoices/';
     try {
-        const { data } = await axios.delete(url, {
-            params: { token },
-        });
-
-        // ⬇️ ДОБАВЛЯЕМ: сбрасываем isPayment
-        await Order.update(
-            { isPayment: 'none' },
-            { where: { order_number: InvoiceNo } }
-        );
-
-        return res.json(data);
+      const order = await this.findInvoiceOrder(req.body.InvoiceNo, res);
+      if (!order) return;
+      const { data: invoices } = await axios.get(url, { params: { token, AccountNo: order.order_number } });
+      const invoice = invoices?.Items?.[0];
+      if (!invoice?.InvoiceNo) return res.status(404).json({ error: 'Счёт не найден' });
+      const { data } = await axios.delete(`${url}${encodeURIComponent(invoice.InvoiceNo)}`, { params: { token } });
+      await Order.update({ isPayment: 'none' }, { where: { id: order.id } });
+      return res.json(data);
     } catch (error) {
-        console.error('Ошибка при выполнении запроса:', error.response ? error.response.data : error.message);
-        return res.status(500).json({ error: 'Ошибка при выполнении запроса', details: error.message });
+      return res.status(502).json({ error: 'Не удалось отменить счёт' });
     }
-};
+  };
 
 payNotice = async (req, res) => {
     const { Data } = req.body;

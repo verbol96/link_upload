@@ -19,7 +19,7 @@ test('loads existing format as active', async () => {
 });
 
 test('empty settings initializes and selects the default format', async () => {
-    $host.get.mockResolvedValue({ data: [] });
+    $host.get.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [format] });
     $host.put.mockResolvedValue({ data: format });
     render(<Redactor />);
     await waitFor(() => expect($host.put).toHaveBeenCalled());

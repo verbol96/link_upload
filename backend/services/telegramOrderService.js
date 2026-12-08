@@ -2,6 +2,7 @@ const fs=require('fs');
 const path=require('path');
 const {Order,Photo,File,User}=require('../models/models');
 const FileService=require('./fileService');
+const { lockStorage }=require('./orderFilesService');
 
 const getDateSent=typePost=>{
     const dateSent=new Date();
@@ -26,32 +27,14 @@ const saveTelegramFile=async(fileData,parent,photoId,transaction)=>{
         String(fileData.fileName).replace(/\\/g,'/')
     );
 
-    const directory=path.join(
-        process.env.FILEPATH,
-        parent.path,
-        parent.name
-    );
-
-    const parsed=path.parse(fileName);
-
-    let name=fileName;
-    let count=1;
-
-    while(fs.existsSync(path.join(directory,name))){
-        name=`${parsed.name} (${count++})${parsed.ext}`;
-    }
-
-    await fs.promises.writeFile(
-        path.join(directory,name),
-        fileData.buffer,
-        {flag:'wx'}
-    );
+    const directory = FileService.directoryOf(parent);
+    const { name } = await FileService.writeFile(directory, fileName, fileData.buffer);
 
     return File.create({
         name,
-        type:path.extname(name).slice(1),
+        type:FileService.fileType(name),
         size:fileData.buffer.length,
-        path:`${parent.path}/${parent.name}`,
+        path: directory,
         parent:parent.id,
         photoId
     },{transaction});
@@ -87,6 +70,7 @@ const createTelegramOrder=async({
 
     try{
         return await Order.sequelize.transaction(async transaction=>{
+            await lockStorage(transaction);
             let client=clientId
                 ?await User.findOne({
                     where:{id:clientId},
@@ -147,10 +131,7 @@ const createTelegramOrder=async({
                 `T${order.order_number%1000}`
             );
 
-            createdDirectory=path.join(
-                process.env.FILEPATH,
-                mainDirResult.name
-            );
+            createdDirectory = mainDirResult.path;
 
             const mainDir=await File.create({
                 name:mainDirResult.name,

@@ -22,7 +22,7 @@ test('saves a valid edited format through API', async () => {
     fireEvent.click(screen.getByTitle('Редактировать'));
     fireEvent.change(screen.getByDisplayValue('10x15'), { target: { value: 'Updated' } });
     fireEvent.click(screen.getByTitle('Сохранить'));
-    await waitFor(() => expect(screen.queryByTitle('Сохранить')).toBeNull());
+    await waitFor(() => expect(screen.getByText('Updated')).toBeTruthy());
     await waitFor(() => expect($host.put).toHaveBeenCalledWith('api/settings/saveFormat', expect.objectContaining({ name: 'Updated' })));
 });
 

@@ -1,3 +1,5 @@
+const storage = require('./fileService');
+const { lockStorage } = require('./orderFilesService');
 
 const fs = require('fs/promises');
 const path = require('path');
@@ -163,7 +165,6 @@ exports.submitDraft = async (userId, requestData = {}) => {
   const data = validateData(requestData);
 
   const draftRoot = getRoot('FILEPATH_drafts');
-  const orderRoot = getRoot('FILEPATH');
 
   const transaction = await sequelize.transaction();
 
@@ -173,6 +174,7 @@ exports.submitDraft = async (userId, requestData = {}) => {
   let committed = false;
 
   try {
+    await lockStorage(transaction);
     // Блокировка черновика от повторного оформления
     const draft = await MyFileDraft.findOne({
       where: {
@@ -236,7 +238,7 @@ exports.submitDraft = async (userId, requestData = {}) => {
         );
 
         try {
-          const stat = await fs.stat(source);
+          const stat = await fs.lstat(source);
 
           if (!stat.isFile()) {
             fail(400, `Файл ${item.originalName} недоступен`);
@@ -313,16 +315,9 @@ const orderOther = [
       ? 'R'
       : 'E';
 
-    const directoryName = `${prefix}${order.order_number % 1000}`;
-
-    const directoryPath = path.join(
-      orderRoot,
-      directoryName
-    );
-
-    await fs.mkdir(directoryPath);
-
-    createdDirectory = directoryPath;
+    const rootDirectory = storage.createdDir(`${prefix}${order.order_number % 1000}`);
+    const directoryName = rootDirectory.name;
+    createdDirectory = rootDirectory.path;
 
     const mainDir = await File.create({
       name: directoryName,
@@ -364,15 +359,10 @@ const orderOther = [
         folder.id.slice(0, 8)
       ].join('_');
 
-      const folderPath = path.join(
-        directoryPath,
-        folderName
-      );
-
-      await fs.mkdir(folderPath);
+      const orderFolder = storage.createdDir(folderName, directoryName);
 
       const directoryRecord = await File.create({
-        name: folderName,
+        name: orderFolder.name,
         type: 'dir',
         path: directoryName,
         parent: mainDir.id,
@@ -399,10 +389,8 @@ const orderOther = [
 
         const name = `${item.id}_${baseName}${extension}`;
 
-        const destination = path.join(
-          folderPath,
-          name
-        );
+        const destinationDir = storage.directoryOf(directoryRecord);
+        const destination = storage.resolvePath(destinationDir, name, { allowMissing: true });
 
         // Перенос оригинала в папку заказа
         await fs.rename(source, destination);
@@ -414,9 +402,9 @@ const orderOther = [
 
         await File.create({
           name,
-          type: extension.slice(1).toLowerCase(),
+          type: storage.fileType(name),
           size: Number(item.size) || 0,
-          path: `${directoryName}/${folderName}`,
+          path: destinationDir,
           parent: directoryRecord.id,
           photoId: photo.id,
           isDownload: false

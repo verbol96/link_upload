@@ -3,7 +3,6 @@ import { useDispatch } from 'react-redux';
 import { toast } from 'sonner';
 
 import { deleteOrder } from '../../http/dbApi';
-import { deleteFile } from '../../http/cloudApi';
 import { deleteOrderId } from '../../store/orderReducer';
 import { OrderFiles } from './OrderFiles';
 
@@ -69,14 +68,11 @@ export const Order=({order,settings,priceList,expanded,onToggle})=>{
         if(!window.confirm('Вы уверены, что хотите удалить этот заказ?'))return;
 
         try{
-            await deleteOrder(order.id,localStorage.getItem('logVisitorId'));
+            await deleteOrder(order.id,localStorage.getItem('logVisitorId'),true);
             dispatch(deleteOrderId(order.id));
 
-            if(order.main_dir_id){
-                await deleteFile(order.main_dir_id);
-            }
         }catch(error){
-            console.error('Ошибка удаления заказа:',error);
+            window.alert(error.response?.data?.message || 'Не удалось удалить заказ');
         }
     };
 

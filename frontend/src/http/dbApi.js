@@ -48,13 +48,13 @@ export const updateOrder = async (id, data) => {
 }
 
 export const updateUserAdress = async(id, data) =>{
-    const {res} = $host.put(`api/order/updateUserAdress/${id}`, data)
-    return res
+    const response = await $host.put(`api/order/updateUserAdress/${id}`, data)
+    return response.data
 }
 
-export const deleteOrder=async(id,sessionId)=>{
+export const deleteOrder=async(id,sessionId,fromCabinet,keepFiles)=>{
     const {data}=await $host.delete(`api/order/deleteOrder/${id}`,{
-        data:{sessionId}
+        data:{sessionId,fromCabinet,keepFiles}
     });
     return data;
 };

@@ -1,4 +1,4 @@
-const fs = require('fs/promises');
+const storage = require('../fileService');
 const path = require('path');
 const sharp = require('sharp');
 const { Op } = require('sequelize');
@@ -86,50 +86,7 @@ const getPhotoPath = async fileId => {
         );
     }
 
-    const root = await fs.realpath(
-        process.env.FILEPATH
-    );
-
-    const fullPath = path.join(
-        root,
-        file.path || '',
-        file.name
-    );
-
-    let realPath;
-
-    try {
-        realPath = await fs.realpath(fullPath);
-    } catch {
-        throw createError(
-            'Фотография отсутствует на диске',
-            404
-        );
-    }
-
-    const relative = path.relative(root, realPath);
-
-    if (
-        relative === '..' ||
-        relative.startsWith('..' + path.sep) ||
-        path.isAbsolute(relative)
-    ) {
-        throw createError('Недопустимый путь', 403);
-    }
-
-    const stat = await fs.stat(realPath);
-
-    if (!stat.isFile()) {
-        throw createError(
-            'Фотография не найдена',
-            404
-        );
-    }
-
-    return {
-        file,
-        fullPath: realPath
-    };
+    return { file, fullPath: storage.entryPath(file) };
 };
 
 // Предпросмотр

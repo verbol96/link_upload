@@ -14,6 +14,8 @@ const COLS = [
     { key: 'heightList', label: 'В. листа' },
 ];
 
+const MARGINS = ['top', 'bottom', 'left', 'right'];
+
 const INPUT_CLASS = `
     w-full h-7 px-2
     bg-white
@@ -52,13 +54,10 @@ const ModalSettings = ({
     });
 
     const [activeEdit, setActiveEdit] = useState(null);
+    const [draft, setDraft] = useState(null);
 
-    const handleEdit = (index, field, value) => {
-        setSettingsDB(prev => prev.map((item, i) =>
-            i === index
-                ? { ...item, [field]: value }
-                : item
-        ));
+    const handleEdit = (field, value) => {
+        setDraft(prev => ({ ...prev, [field]: value }));
     };
 
     const isInvalid = item => {
@@ -78,6 +77,9 @@ const ModalSettings = ({
         if (!item.heightList || Number(item.heightList) <= 0)
             return 'Высота листа должна быть > 0';
 
+        if (MARGINS.some(key => Number(item[key]) < 0))
+            return 'Поля не могут быть отрицательными';
+
         const dup = settingsDB.filter((s, i) =>
             i !== activeEdit &&
             String(s.name).toLowerCase().trim() ===
@@ -92,8 +94,7 @@ const ModalSettings = ({
 
     const saveFormat = async index => {
 
-        const item = settingsDB[index];
-        const error = isInvalid(item);
+        const error = isInvalid(draft);
 
         if (error) {
             alert(error);
@@ -102,11 +103,8 @@ const ModalSettings = ({
 
         try {
 
-            await $host.put(
-                'api/settings/saveFormat',
-                item
-            );
-
+            await $host.put('api/settings/saveFormat', draft);
+            setSettingsDB(prev => prev.map((item, i) => i === index ? draft : item));
             setActiveEdit(null);
 
         } catch (e) {
@@ -173,6 +171,11 @@ const ModalSettings = ({
             Number(newFormat.heightList) <= 0
         ) {
             alert('Высота листа должна быть больше 0');
+            return;
+        }
+
+        if (MARGINS.some(key => Number(newFormat[key]) < 0)) {
+            alert('Поля не могут быть отрицательными');
             return;
         }
 
@@ -306,10 +309,9 @@ const ModalSettings = ({
                                                         : 'number'
                                                 }
                                                 step="0.1"
-                                                value={item[key] ?? ''}
+                                                value={draft[key] ?? ''}
                                                 onChange={e =>
                                                     handleEdit(
-                                                        index,
                                                         key,
                                                         e.target.value
                                                     )
@@ -331,10 +333,9 @@ const ModalSettings = ({
 
                                         <input
                                             type="checkbox"
-                                            checked={!!item.isShow}
+                                            checked={!!draft.isShow}
                                             onChange={e =>
                                                 handleEdit(
-                                                    index,
                                                     'isShow',
                                                     e.target.checked
                                                 )
@@ -451,9 +452,10 @@ const ModalSettings = ({
                                     <td className="px-1 py-0.5">
 
                                         <button
-                                            onClick={() =>
-                                                setActiveEdit(index)
-                                            }
+                                            onClick={() => {
+                                                setDraft(item);
+                                                setActiveEdit(index);
+                                            }}
                                             title="Редактировать"
                                             className={`
                                                 ${BUTTON_CLASS}

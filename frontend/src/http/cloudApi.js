@@ -1,4 +1,4 @@
-import {$host, API_URL} from './index'
+import {$host, API_URL, refreshSession} from './index'
 
 
 export const getFiles = async(dirId)=>{
@@ -16,12 +16,10 @@ export const getFilesAll = async()=>{
     return data 
 }
 
-export const createDir = async(nameDir, parentId)=>{
-    let obj
-    (parentId===undefined)?obj={"name": nameDir, "type": 'dir'} : obj={"name": nameDir, type: 'dir', parent: parentId}
-    const {data} = await $host.post('api/file/',obj)
-    return data
-}
+export const createDir = async (name, parent, orderId) => {
+    const { data } = await $host.post('api/file/', { name, parent, orderId });
+    return data;
+};
 
 export const uploadFiles = async (file, parentFile, id) => {
     const formDate = new FormData();
@@ -59,8 +57,7 @@ export const downloadFiles = async (file, onProgress, onPartDone) => {
 
     // Обёртка fetch с авторизацией и refresh при 401
     const fetchWithAuth = async (url, options = {}) => {
-        const makeRequest = async () => {
-            const token = getToken();
+        const makeRequest = async (token) => {
             const headers = { ...options.headers };
             if (token) headers.Authorization = `Bearer ${token}`;
             return fetch(url, {
@@ -70,24 +67,14 @@ export const downloadFiles = async (file, onProgress, onPartDone) => {
             });
         };
 
-        let response = await makeRequest();
-
-        if (response.status === 401) {
+        const token = getToken();
+        let response = await makeRequest(token);
+        if (response.status === 401 && token) {
             try {
-                const refreshRes = await fetch(`${API_URL}api/auth/refresh`, {
-                    method: 'GET',
-                    credentials: 'include',
-                });
-                const refreshData = await refreshRes.json();
-                if (refreshData === 'error_refresh') {
-                    localStorage.removeItem('token');
-                } else {
-                    localStorage.setItem('token', refreshData.accessToken);
-                    response = await makeRequest();
-                }
-            } catch (e) {
-                localStorage.removeItem('token');
-                console.log('НЕ АВТОРИЗОВАН по refresh');
+                const { accessToken } = await refreshSession(token);
+                response = await makeRequest(accessToken);
+            } catch (error) {
+                if (error.response?.status !== 401) throw error;
             }
         }
 

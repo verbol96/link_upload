@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { login } from '../../http/authApi';
+import { whoAmI } from '../../http/authApi';
 import { getOneUser } from '../../http/dbApi';
 import { setUser } from '../../store/privatePageReducer';
 import { useEffect } from 'react';
@@ -10,7 +10,6 @@ export const PageAfterUpload = ({ amountPhoto, phone }) => {
     const dispatch = useDispatch();
     const isAuth = useSelector(state => state.auth.auth);
 
-    const removeNonNumeric = (phoneNumber) => phoneNumber.replace(/[^0-9+]/g, '');
 
     useEffect(() => {
         if (isAuth) {
@@ -20,8 +19,7 @@ export const PageAfterUpload = ({ amountPhoto, phone }) => {
 
         const login1 = async () => {
             try {
-                const cleanPhone = removeNonNumeric(phone);
-                const data = await login(cleanPhone);
+                const data = await whoAmI();
 
                 if (typeof data === 'object') {
                     dispatch({ type: 'authStatus', paylods: true });
@@ -36,8 +34,8 @@ export const PageAfterUpload = ({ amountPhoto, phone }) => {
 
     const openOrder = async () => {
         try {
-            const cleanPhone = removeNonNumeric(phone);
-            const userData = await getOneUser(cleanPhone);
+            const account = await whoAmI();
+            const userData = await getOneUser(account.phone);
             dispatch(setUser(userData));
             navigate('/myOrders');
         } catch (error) {

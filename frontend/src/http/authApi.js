@@ -1,22 +1,20 @@
-import {$host} from './index'
+import {$host, refreshSession, logoutSession} from './index'
 import UAParser from 'ua-parser-js';
 
-export const login = async(phone, password)=>{
-    const {data} = await $host.post('api/auth/login', {phone, password})
+export const login = async(phone, code)=>{
+    const {data} = await $host.post('api/auth/login', {phone, code})
     localStorage.setItem('token', data.accessToken)
     return data
 }
 
-export const refresh = async()=>{
-    const {data} = await $host.get('api/auth/refresh')
-    localStorage.setItem('token', data.accessToken)
-    return data
-}
+export const requestSmsCode = async(phone) => {
+    const {data} = await $host.post('api/auth/requestSmsCode', {phone});
+    return data;
+};
 
-export const logout = async()=>{
-    localStorage.clear();
-    await $host.get('api/auth/logout')
-}
+export const refresh = () => refreshSession();
+
+export const logout = () => logoutSession();
 
 export const getUsers = async()=>{
     const {data} = await $host.get('api/auth/getUsers')

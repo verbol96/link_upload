@@ -1,26 +1,12 @@
-const {
-    User,
-    Order,
-    Photo,
-    Settings,
-    Token,
-    File,
-    SettingEditor,
-    LogUser,
-    Expense,
-    MyFileDraft,
-    MyFileFolder,
-    MyFileItem,
-    sequelize
-} = require('../models/models');
+const { Settings, SettingEditor, sequelize } = require('../models/models');
+const { backupModels, createDatabaseBackup } = require('../services/databaseBackup');
 
 require('dotenv').config()
-const fs = require('fs');
 
 class settingsController{
    
     async getAll(req,res){
-        const settings = await Settings.findAll()
+        const settings = await Settings.findAll({ attributes: ['id', 'type', 'title', 'name', 'price', 'createdAt', 'updatedAt'] })
         return res.json(settings)
     }
 
@@ -45,45 +31,8 @@ class settingsController{
     // Сделать бэкап всех таблиц
     async getCopyBD(req, res) {
         try {
-            const models = {
-                file: File,
-                order: Order,
-                photo: Photo,
-                token: Token,
-                user: User,
-                settings: Settings,
-                settingEditor: SettingEditor,
-                expense: Expense,
-                logUser: LogUser,
-                myFileDraft: MyFileDraft,
-                myFileFolder: MyFileFolder,
-                myFileItem: MyFileItem
-            };
-
-            const data = await sequelize.transaction(
-                { isolationLevel: 'REPEATABLE READ' },
-                async (transaction) => {
-                    const result = {};
-
-                    for (const [key, model] of Object.entries(models)) {
-                        result[key] = await model.findAll({
-                            raw: true,
-                            transaction
-                        });
-                    }
-
-                    return result;
-                }
-            );
-
-            const jsonString = JSON.stringify(data);
-            const backupDir = `${process.env.PATH_BACKUP}/backup`;
-            const filePath = `${backupDir}/DB.json`;
-
-            await fs.promises.mkdir(backupDir, { recursive: true });
-            await fs.promises.writeFile(filePath, jsonString);
-
-            return res.download(filePath);
+            const data = await createDatabaseBackup();
+            return res.attachment('DB.json').json(data);
 
         } catch (error) {
             console.error('Ошибка создания бэкапа:', error);
@@ -107,20 +56,7 @@ class settingsController{
 
             // Порядок восстановления:
             // от родительских таблиц к дочерним
-            const models = [
-                ['user', User],
-                ['order', Order],
-                ['photo', Photo],
-                ['file', File],
-                ['token', Token],
-                ['settings', Settings],
-                ['settingEditor', SettingEditor],
-                ['expense', Expense],
-                ['logUser', LogUser],
-                ['myFileDraft', MyFileDraft],
-                ['myFileFolder', MyFileFolder],
-                ['myFileItem', MyFileItem]
-            ];
+            const models = backupModels;
 
             // Проверка обязательных таблиц
             const required = [

@@ -65,6 +65,7 @@ const Field = memo(function Field({ icon, label, isChanged, children,last=false 
 // ============ СТРАНИЦА ============
 const MyProfile = () => {
     const user = useSelector((state) => state.private.user);
+    const orders = useSelector((state) => state.private.order);
     const dispatch = useDispatch();
 
 
@@ -139,7 +140,7 @@ const MyProfile = () => {
             }
 
 
-            dispatch(setUser(fresh));
+            dispatch(setUser({ user: fresh, orders }));
 
 
             const n = normalizeUserFields(fresh);

@@ -1,10 +1,11 @@
-const Router = require('express');
-const router = new Router();
+const { Router } = require('express');
+const router = Router();
 
 const editorController = require('../controllers/editorController');
 const authMiddleware = require('../middleware/authMiddlware');
+const staffMiddleware = require('../middleware/staffMiddleware');
 
-router.use(authMiddleware);
+router.use(authMiddleware, staffMiddleware);
 
 // Анализ и кадрирование
 

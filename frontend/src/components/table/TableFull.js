@@ -93,6 +93,7 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
 
     const AddNewOrder = async () => {
         const data = {
+            forClient: true,
             FIO: 'неизвестно',
             phone: '+375000000000',
             typePost: 'E',

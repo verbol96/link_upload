@@ -1,13 +1,13 @@
 import InputMask from 'react-input-mask';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
-import { login, sendSms, setLogUserData } from '../http/authApi';
+import { login, requestSmsCode, setLogUserData } from '../http/authApi';
 import { getOneUser } from '../http/dbApi';
 import { setUser } from '../store/privatePageReducer';
 import { useDispatch } from 'react-redux';
 import { NavBar } from '../components/admin/NavBar';
-import { $host } from '../http';
+import { toast } from 'sonner';
 
 import {
     GUEST_PROTECTED_ROUTES,
@@ -21,7 +21,6 @@ export const Auth = () => {
 
     const [phone, setPhone] = useState('');
     const [password, setPassword] = useState(null);
-    const [codeSMS, setCodeSMS] = useState(null);
 
     const [isSend, setIsSend] = useState(false);
     const [isValid, setIsValid] = useState(false);
@@ -41,18 +40,34 @@ export const Auth = () => {
         ? getSectionTitle(requestedPage)
         : null;
 
+    const pending = useRef(false);
+    const [busy, setBusy] = useState(false);
+    const [retryUntil, setRetryUntil] = useState(0);
+    useEffect(() => {
+        if (!retryUntil) return;
+        const tick = () => {
+            const seconds = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
+            setTik(seconds);
+            setDisableSms(seconds > 0);
+        };
+        tick();
+        const timer = setInterval(tick, 1000);
+        return () => clearInterval(timer);
+    }, [retryUntil]);
+
     const removeNonNumeric = (phoneNumber) =>
         phoneNumber.replace(/[^0-9+]/g, '');
 
     const handleAuth = async () => {
-        if (codeSMS !== password) {
+        if (pending.current) return;
+        if (!/^\d{4}$/.test(String(password))) {
             setIsValid1(true);
-            setTimeout(() => setIsValid1(false), 500);
             return;
         }
-
+        pending.current = true;
+        setBusy(true);
         try {
-            const data = await login(removeNonNumeric(phone));
+            const data = await login(removeNonNumeric(phone), String(password));
 
             if (typeof data === 'object' && data !== null) {
                 const userData = await getOneUser(
@@ -72,7 +87,11 @@ export const Auth = () => {
                     });
             }
         } catch (error) {
-            console.error('Ошибка входа:', error);
+            setIsValid1(true);
+            toast.error(error.response?.data?.message || 'Не удалось войти');
+        } finally {
+            pending.current = false;
+            setBusy(false);
         }
     };
 
@@ -87,50 +106,27 @@ export const Auth = () => {
         const validCodes = ['25', '29', '33', '44'];
 
         if (validCodes.includes(code1)) {
-            setPassword('');
-
-            const code = Math.floor(1000 + Math.random() * 9000);
-
-            setCodeSMS(code);
-
-            if (
-                $host.defaults.baseURL ===
-                `http://${window.location.hostname}:8002/`
-            ) {
-                setPassword(code);
-            } else {
-                await sendSms(
-                    removeNonNumeric(phone),
-                    `${code} - код для подтверждения`
-                );
+            if (pending.current) return;
+            pending.current = true;
+            setBusy(true);
+            try {
+                const result = await requestSmsCode(removeNonNumeric(phone));
+                setPassword(result.devCode ?? '');
+                setIsValid1(false);
+                setIsSend(true);
+                setRetryUntil(Date.now() + result.retryAfter * 1000);
+                setTimeout(() => codeInputRef.current?.focus(), 0);
+            } catch (error) {
+                const retry = error.response?.data?.retryAfter;
+                if (retry) setRetryUntil(Date.now() + retry * 1000);
+                toast.error(error.response?.data?.message || 'Не удалось отправить код');
+            } finally {
+                pending.current = false;
+                setBusy(false);
             }
-
-            setIsSend(true);
-
-            setTimeout(() => {
-                codeInputRef.current?.focus();
-            }, 0);
-
-            setDisableSms(true);
-            TikTak();
-
-            setTimeout(() => {
-                setDisableSms(false);
-            }, 60000);
         } else {
             setIsValid(true);
             setTimeout(() => setIsValid(false), 500);
-        }
-    };
-
-    const TikTak = () => {
-        if (tik > 0) {
-            setTimeout(() => {
-                setTik((prev) => prev - 1);
-                TikTak();
-            }, 1000);
-        } else {
-            setTik(60);
         }
     };
 
@@ -184,6 +180,7 @@ export const Auth = () => {
                                 mask="+375 (99) 999-99-99"
                                 placeholder="+375 (__) ___-__-__"
                                 maskChar="_"
+                                disabled={busy}
                                 className={`w-full h-12 px-4 rounded-lg
                                     bg-slate-50 text-[16px] text-slate-800
                                     placeholder:text-slate-400
@@ -197,7 +194,7 @@ export const Auth = () => {
                                             : 'border border-slate-200'
                                     }`}
                                 onChange={(e) =>
-                                    setPhone(e.target.value)
+                                    { setPhone(e.target.value); setIsSend(false); setPassword(''); setIsValid1(false); }
                                 }
                             />
                         </div>
@@ -233,7 +230,7 @@ export const Auth = () => {
                                                 : 'border border-slate-200'
                                         }`}
                                     onChange={(e) =>
-                                        setPassword(Number(e.target.value))
+                                        setPassword(e.target.value.replace(/\D/g, '').slice(0, 4))
                                     }
                                 />
                             </div>
@@ -242,6 +239,7 @@ export const Auth = () => {
                         {/* Основная кнопка */}
                         <div className="flex flex-col items-center gap-3">
                             <button
+                                disabled={busy || (!isSend && disableSms)}
                                 onClick={() =>
                                     isSend
                                         ? handleAuth()
@@ -266,7 +264,7 @@ export const Auth = () => {
                         {isSend && (
                             <button
                                 onClick={() => SendSms()}
-                                disabled={disableSms}
+                                disabled={disableSms || busy}
                                 className="w-full py-2 rounded-lg
                                            text-[12.5px] font-medium
                                            text-slate-500 hover:text-slate-700

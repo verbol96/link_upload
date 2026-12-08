@@ -1,75 +1,150 @@
-const {User, Token, File, Order, LogUser, sequelize} = require('../models/models')
+const {User, Token, Order, LogUser, sequelize} = require('../models/models')
 const { Op } = require("sequelize");
-const fileService = require('../services/fileService')
-const bcryptjs = require('bcryptjs')
 const jwt = require('jsonwebtoken')
+const { createHash, randomUUID } = require('node:crypto');
 require('dotenv').config()
 const {recalculateUserStats} = require('../services/orderService')
 
-const axios = require('axios')
 const moment = require('moment-timezone');
+const smsCodes = require('../services/smsCodeService');
+const { sendSms } = require('../services/smsService');
+const userAccess = require('../services/userAccessService');
+
+const refreshCookie = 'refreshToken';
+const refreshMaxAge = 10 * 24 * 60 * 60 * 1000;
+const hashRefreshToken = token => createHash('sha256').update(token).digest('hex');
+const cookieOptions = () => ({
+    path: '/api/auth',
+    httpOnly: true,
+    secure: process.env.STATUS === 'release' || process.env.NODE_ENV === 'production',
+    sameSite: 'strict'
+});
+const verifyRefresh = token => jwt.verify(token, process.env.REFRESH_KEY, { algorithms: ['HS256'] });
+const storedRefresh = (token, claims) => claims.jti ? hashRefreshToken(token) : token;
+const lockUser = (id, transaction) => User.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+
+async function issueSession(user, transaction) {
+    const claims = { id: user.id, phone: user.phone };
+    const accessToken = jwt.sign(claims, process.env.ACCESS_KEY, { expiresIn: '15m' });
+    const refreshToken = jwt.sign(claims, process.env.REFRESH_KEY, { expiresIn: '10d', jwtid: randomUUID() });
+    await Token.create({ refreshToken: hashRefreshToken(refreshToken), userId: user.id }, { transaction });
+    return { accessToken, refreshToken };
+}
+
+function sessionResponse(res, user, session) {
+    res.set('Cache-Control', 'no-store');
+    res.clearCookie(refreshCookie, { ...cookieOptions(), path: '/' });
+    res.cookie(refreshCookie, session.refreshToken, { ...cookieOptions(), maxAge: refreshMaxAge });
+    return res.json({ user, accessToken: session.accessToken });
+}
+
+function usesLocalSms(req) {
+    if (req.app?.locals.localSms !== true
+        || process.env.STATUS === 'release' || process.env.NODE_ENV === 'production') return false;
+
+    const host = req.get('host') || '';
+    const origin = req.get('origin');
+    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+        || (origin && !/^http:\/\/(localhost|127\.0\.0\.1):(3000|5173)$/i.test(origin))) {
+        throw Object.assign(new Error('Локальный режим SMS доступен только с localhost'), { status: 403 });
+    }
+    return true;
+}
+
+const telemetryLimit = new Map();
+let telemetryWindow = 0;
+const internalEvents = new Set(['order_deleted', 'order_upload_notification_queued', 'user_security_changed', 'ep_status_reconciled']);
 
 class authController {
 
-    async login(req, res, next){ 
+    async requestSmsCode(req, res) {
         try {
-            const {phone} = req.body
-            let user = await User.findOne({where:{phone: phone}})
-            if(!user) {
-                user = await User.create({phone, FIO: '', adress: '', city: '', postCode:'', typePost: 'E'})
-            }
-
-            const accessToken = jwt.sign({ "id": user.id, "phone": user.phone}, process.env.ACCESS_KEY, {expiresIn: '24h'})
-            const refreshToken = jwt.sign({ "id": user.id, "phone": user.phone}, process.env.REFRESH_KEY, {expiresIn: '240h'})
-            
-            if(phone !== '+375333258247' && phone !== '+375298832168' && phone !== '+375333509124') await Token.destroy({where: {userId: user.id}})
-            
-            await Token.create({refreshToken, userId: user.id})
-
-            res.cookie('refreshToken', refreshToken, {maxAge: 10*24*60*60*1000, httpOnly: true})
-            
-            return res.json({user, accessToken} )
+            const localSms = usesLocalSms(req);
+            const result = await smsCodes.requestCode(req.body.phone, req.ip, { localSms });
+            res.set('Cache-Control', 'no-store');
+            return res.json(result);
         } catch (error) {
-            console.log(error)
+            if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
+            return res.status(error.status || 500).json({
+                message: error.status ? error.message : 'Ошибка отправки кода',
+                retryAfter: error.retryAfter
+            });
         }
-        
-    }
-    
-    async refresh(req, res, next){
-        try {
-            const token = req.cookies.refreshToken
-            const data = jwt.verify(token, process.env.REFRESH_KEY)
-            const tokenDB = await Token.findOne({where: {refreshToken: token}})
-
-            if(!data || ! tokenDB){
-                return res.json('error_refresh')
-            }
-
-            const user = await User.findOne({where: {id: tokenDB.userId}})
-
-            const accessToken = jwt.sign({ "id": user.id, "phone": user.phone}, process.env.ACCESS_KEY, {expiresIn: '24h'})
-            const refreshToken = jwt.sign({ "id": user.id, "phone": user.phone}, process.env.REFRESH_KEY, {expiresIn: '240h'})
-            
-            await Token.update({refreshToken}, {where:{id: tokenDB.id}})
-            res.cookie('refreshToken', refreshToken, {maxAge: 10*24*60*60*1000, httpOnly: true})
-            return res.json({user, accessToken, refreshToken})
-        } catch (error) {
-            console.log(error)
-            return res.status(500).json({error: error.message});
-        }
-        
     }
 
-    async logout(req, res, next){
+    async login(req, res) {
         try {
-            const {refreshToken} = req.cookies
-            const token = await Token.destroy({where: {refreshToken: refreshToken}})
-            res.clearCookie('refreshToken')
-            return res.json(token)
+            const phone = smsCodes.verifyCode(req.body.phone, req.body.code, req.ip, { localSms: usesLocalSms(req) });
+            const [user] = await User.findOrCreate({
+                where: { phone },
+                defaults: { phone, role: 'USER', FIO: '', adress: '', city: '', postCode: '', typePost: 'E' }
+            });
+            const session = await sequelize.transaction(async transaction => {
+                const current = await lockUser(user.id, transaction);
+                if (!current || current.phone !== phone) return null;
+                if (!['+375333258247', '+375298832168', '+375333509124'].includes(phone)) {
+                    await Token.destroy({ where: { userId: current.id }, transaction });
+                }
+                return { user: current, ...await issueSession(current, transaction) };
+            });
+            if (!session) return res.status(401).json({ message: 'Необходим повторный вход' });
+            return sessionResponse(res, session.user, session);
         } catch (error) {
-            console.log(error)
+            if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
+            return res.status(error.status || 500).json({
+                message: error.status ? error.message : 'Ошибка входа',
+                retryAfter: error.retryAfter
+            });
         }
-        
+    }
+
+    async refresh(req, res) {
+        const token = req.cookies?.[refreshCookie];
+        let claims;
+        try {
+            claims = verifyRefresh(token);
+        } catch {
+            return res.status(401).json({ message: 'Необходим повторный вход' });
+        }
+        try {
+            const session = await sequelize.transaction(async transaction => {
+                const user = await lockUser(claims.id, transaction);
+                if (!user || user.phone !== claims.phone || claims.exp <= Date.now() / 1000) return null;
+                const count = await Token.destroy({
+                    where: { userId: user.id, refreshToken: storedRefresh(token, claims) }, transaction
+                });
+                if (!count) return null;
+                return { user, ...await issueSession(user, transaction) };
+            });
+            if (!session) return res.status(401).json({ message: 'Необходим повторный вход' });
+            return sessionResponse(res, session.user, session);
+        } catch {
+            return res.status(503).json({ message: 'Не удалось обновить авторизацию' });
+        }
+    }
+
+    async logout(req, res) {
+        const token = req.cookies?.[refreshCookie];
+        let claims;
+        try {
+            claims = verifyRefresh(token);
+        } catch {
+            // Истёкшую или недействительную cookie тоже удаляем в браузере.
+        }
+        try {
+            const count = claims ? await sequelize.transaction(async transaction => {
+                if (!await lockUser(claims.id, transaction)) return 0;
+                return Token.destroy({
+                    where: { userId: claims.id, refreshToken: storedRefresh(token, claims) }, transaction
+                });
+            }) : 0;
+            res.set('Cache-Control', 'no-store');
+            res.clearCookie(refreshCookie, cookieOptions());
+            res.clearCookie(refreshCookie, { ...cookieOptions(), path: '/' });
+            return res.json(count);
+        } catch {
+            return res.status(503).json({ message: 'Не удалось завершить сеанс' });
+        }
     }
 
     async getUsers(req, res) {
@@ -111,70 +186,72 @@ class authController {
         }
     }
  
-    async dataChange(req,res, next){
+    async dataChange(req, res) {
         try {
-            const {phone, FIO} = req.body
-            const user = await User.findOne({where:{phone:phone}})
-
-            const data = await User.update({ FIO: FIO}, {where: {id: user.id}})
-          
-            return res.json(data)
-        } catch (error) {
-            console.log(error)
-        }
-    }
-
-    async users_changeData(req,res, next){
-        try {
-            const {id, phone, FIO, typePost, city, adress, postCode, raion, oblast, role} = req.body
-            const data = await User.update({phone, FIO, typePost, city, adress, postCode, raion, oblast, role}, {where: {id: id}})
-            return res.json(data)
-        } catch (error) {
-            console.log(error)
-            return res.status(500).json({error: error.message})
-        }
-    }
-
-    async usersDelete(req, res, next){
-        try {
-            const { id } = req.params;
-            const data = await User.destroy({where: {id: id}})
-            return res.json(data)
-        } catch (error) {
-            console.log(error)
-        }
-    }
-
-    async whoAmI(req, res, next) {
-        try {   
-            const token = req.headers.authorization;
-            if (!token) {
-               return res.status(401).json({ message: 'No authorization token provided' })
+            if (req.body.phone !== undefined && smsCodes.normalizePhone(req.body.phone) !== req.account.phone) {
+                return res.status(403).json({ message: 'Можно изменять только свой профиль' });
             }
-            const {phone} = jwt.verify(token.split(' ')[1], process.env.ACCESS_KEY)
-            const user = await User.findOne({where: {phone: phone}})
-            return res.json(user)
-        } catch (error) {
-            console.log(error)
-            // Отправляем ответ с кодом ошибки и сообщением об ошибке
-            return res.status(401).json({ message: 'Server error' })
-        }   
+            await userAccess.updateUser(req.user.id, req.user.id, { FIO: req.body.FIO }, { selfOnly: true });
+            return res.json([1]);
+        } catch (error) { return userAccess.sendUserError(res, error); }
     }
 
-    async sendSms(req,res){
-        const {phone, code} = req.body
-        const response = await axios.post('https://app.sms.by/api/v1/sendQuickSMS', {
-            token: process.env.TOKEN_SMS,
-            alphaname_id: 4879,
-            message: code.toString(), 
-            phone: phone.replace(/[^0-9+]/g, '') 
-        });
-        return res.json(response.data)
+    async users_changeData(req, res) {
+        try {
+            await userAccess.updateUser(req.user.id, req.body.id, req.body);
+            return res.json([1]);
+        } catch (error) { return userAccess.sendUserError(res, error); }
+    }
+
+    async usersDelete(req, res) {
+        try {
+            return res.json(await userAccess.deleteUser(req.user.id, req.params.id));
+        } catch (error) { return userAccess.sendUserError(res, error); }
+    }
+
+    async whoAmI(req, res) {
+        try {
+            const user = await User.findByPk(req.user.id);
+            if (!user) return res.status(401).json({ message: 'Необходим повторный вход' });
+            return res.json(user);
+        } catch (error) {
+            return res.status(503).json({ message: 'Не удалось загрузить пользователя' });
+        }
+    }
+
+    async sendSms(req, res) {
+        try {
+            const phone = smsCodes.normalizePhone(req.body.phone);
+            if (typeof req.body.code !== 'string' || !req.body.code.trim() || req.body.code.length > 2000) {
+                return res.status(400).json({ message: 'Некорректный текст SMS' });
+            }
+            return res.json(await sendSms(phone, req.body.code));
+        } catch (error) {
+            return res.status(error.status || 500).json({ message: error.status ? error.message : 'Ошибка отправки SMS' });
+        }
     }
 
 async setLogUser(req, res) {
     try {
         const { dataLog = {} } = req.body;
+        if (!dataLog || typeof dataLog !== 'object' || Array.isArray(dataLog)
+            || Buffer.byteLength(JSON.stringify(dataLog)) > 8192
+            || (dataLog.event !== undefined && typeof dataLog.event !== 'string')
+            || internalEvents.has(dataLog.event)) {
+            return res.status(400).json({ message: 'Некорректное событие' });
+        }
+        const now = Date.now();
+        if (now >= telemetryWindow) {
+            telemetryLimit.clear();
+            telemetryWindow = now + 60000;
+        }
+        const count = telemetryLimit.get(req.ip) || 0;
+        if (count >= 120 || (!count && telemetryLimit.size >= 10000)) {
+            return res.set('Retry-After', String(Math.ceil((telemetryWindow - now) / 1000)))
+                .status(429).json({ message: 'Слишком много событий' });
+        }
+        telemetryLimit.set(req.ip, count + 1);
+
 
         const eventDate = dataLog.createdAt
             ? new Date(dataLog.createdAt)
@@ -330,7 +407,9 @@ async setLogUser(req, res) {
             ];
         }
 
-        // Фильтр по роли — применяется всегда, если передан
+        if (role && req.account.role !== 'ADMIN') {
+            return res.status(403).json({ message: 'Фильтр по роли доступен только ADMIN' });
+        }
         if (role) {
             where.role = role;
         }
@@ -349,7 +428,7 @@ async setLogUser(req, res) {
             limit: parseInt(limit),
             offset: parseInt(offset),
             attributes: {
-                exclude: ['oblast', 'raion', 'updatedAt'],
+                exclude: ['oblast', 'raion', 'updatedAt', ...(req.account.role === 'ADMIN' ? [] : ['role'])],
                 include: [
                     [
                         sequelize.literal(`(
@@ -383,36 +462,13 @@ async setLogUser(req, res) {
         });
     }
 
-    async clientUpdate(req,res)
-    {
+    async clientUpdate(req, res) {
         try {
-            const { id } = req.params;
-            const { FIO, phone, role, typePost, postCode, city, adress, aboutUser } = req.body;
-
-            const user = await User.findByPk(id);
-            
-            if (!user) {
-            return res.status(404).json({ message: 'Пользователь не найден' });
-            }
-
-            await user.update({
-                FIO,
-                phone,
-                role,
-                typePost,
-                postCode,
-                city,
-                adress, 
-                aboutUser
-            });
-
-            res.json({ message: 'Данные обновлены', user });
-        } catch (error) {
-            console.error('Ошибка обновления:', error);
-            res.status(500).json({ message: 'Ошибка сервера' });
-        }
+            const user = await userAccess.updateUser(req.user.id, req.params.id, req.body, { staffOnly: true });
+            return res.json({ message: 'Данные обновлены', user });
+        } catch (error) { return userAccess.sendUserError(res, error); }
     }
-    
+
     async updateUsers(req,res)
     {
         try {

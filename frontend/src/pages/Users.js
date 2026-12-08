@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
@@ -123,17 +124,18 @@ const Users = () => {
             const payload = { ...formData };
             if (!canSeeRole) {
                 delete payload.role;
+                delete payload.phone;
             }
 
-            await $host.put(`api/auth/clientUpdate/${selectedUser.id}`, payload);
+            const { data: result } = await $host.put(`api/auth/clientUpdate/${selectedUser.id}`, payload);
 
             const updatedData = data.map((u) =>
-                u.id === selectedUser.id ? { ...u, ...payload } : u
+                u.id === selectedUser.id ? { ...u, ...result.user } : u
             );
             setData(updatedData);
             setIsModalOpen(false);
         } catch (error) {
-            console.error('Ошибка сохранения:', error);
+            toast.error(error.response?.data?.message || 'Ошибка сохранения');
         }
     };
 
@@ -494,6 +496,7 @@ const Users = () => {
                                 <label className="text-[12px] font-medium text-[#475569]">Телефон</label>
                                 <Input
                                     name="phone"
+                                    disabled={!canSeeRole}
                                     value={formData.phone || ''}
                                     onChange={handleInputChange}
                                 />
@@ -576,7 +579,7 @@ const Users = () => {
                                     className="mt-4 flex-1 md:flex-none bg-red-600 hover:bg-red-700 text-white
                                             disabled:bg-gray-300 disabled:text-[#64748B] disabled:cursor-not-allowed"
                                     onClick={handleDeleteClient}
-                                    disabled={ordersModal.length > 0}
+                                    disabled={!canSeeRole || ordersModal.length > 0}
                                     title={
                                         ordersModal.length > 0
                                             ? `Нельзя удалить: у клиента ${ordersModal.length} заказ(ов)`
