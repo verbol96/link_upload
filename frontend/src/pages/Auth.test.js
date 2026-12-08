@@ -24,6 +24,20 @@ async function requestCode() {
     fireEvent.click(screen.getByRole('button', { name: 'Получить код' }));
     return screen.findByPlaceholderText('••••');
 }
+test('Пока отправка не подтверждена, кнопка показывает ожидание и блокирует повторный запрос', async () => {
+    let accept;
+    requestSmsCode.mockImplementationOnce(() => new Promise(resolve => { accept = resolve; }));
+    const input = requestCode();
+
+    const pending = screen.getByRole('button', { name: 'Отправляем SMS…' });
+    expect(pending.disabled).toBe(true);
+    expect(screen.queryByPlaceholderText('••••')).toBeNull();
+    expect(requestSmsCode).toHaveBeenCalledTimes(1);
+
+    accept({ retryAfter: 60 });
+    expect((await input).value).toBe('');
+});
+
 test('Без локального кода ответ сервера оставляет поле пустым', async () => {
     const input = await requestCode();
     expect(input.value).toBe('');

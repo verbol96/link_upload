@@ -248,9 +248,10 @@ export const Auth = () => {
                                 className="w-full h-12 rounded-lg
                                            bg-[#274c77] hover:bg-[#1e3a5d]
                                            text-white text-[14px] font-medium
-                                           transition-colors active:scale-[0.98]"
+                                           transition-colors active:scale-[0.98]
+                                           disabled:bg-[#274c77]/70 disabled:cursor-not-allowed"
                             >
-                                {isSend ? 'Войти' : 'Получить код'}
+                                {isSend ? 'Войти' : busy ? 'Отправляем SMS…' : 'Получить код'}
                             </button>
 
                             <p

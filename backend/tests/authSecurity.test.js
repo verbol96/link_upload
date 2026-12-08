@@ -9,13 +9,13 @@ const { createHash } = require('node:crypto');
 const { createSmsCodeService } = require('../services/smsCodeService');
 const realUserAccess = load('services/userAccessService.js', { '../models/models': {} });
 
-function load(file, dependencies, env = {}) {
+function load(file, dependencies, env = {}, logger = {}) {
     const filename = path.join(__dirname, '..', file);
     const module = { exports: {} };
     const requireFile = createRequire(filename);
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
         module, require: name => name in dependencies ? dependencies[name] : requireFile(name),
-        process: { env }, Buffer, console: { log() {}, error() {} }
+        process: { env }, Buffer, AbortSignal, console: { log() {}, error() {}, info() {}, warn() {}, ...logger }
     });
     return module.exports;
 }
@@ -84,6 +84,7 @@ test('Существующие роли сохраняются; новый по�
         const requestRes = response();
         await f.controller.requestSmsCode({ body: { phone, code: '0000' }, ip: 'test-ip' }, requestRes);
         assert.equal(requestRes.body.code, undefined);
+        assert.match(requestRes.headers['Server-Timing'], /^sms;dur=\d+$/);
         const res = response();
         await f.controller.login({ body: { phone, code: '1234', role: 'ADMIN' }, ip: 'test-ip' }, res);
         assert.equal(res.statusCode, 200);
@@ -292,20 +293,52 @@ test('updateOrder: свой заказ разрешён всем ролям, ч�
     }
 });
 
-test('SMS transport: существующий sender, таймаут, отказы провайдера без утечки токена/кода', async () => {
-    let payload, options;
+test('SMS transport: прежний запрос к провайдеру, таймаут и журнал без секретов', async t => {
+    let url, payload, options;
+    const logs = [];
+    const logger = {
+        info: (...args) => logs.push(args),
+        warn: (...args) => logs.push(args)
+    };
     const transport = load('services/smsService.js', {
-        axios: { async post(url, data, config) { payload = data; options = config; return { data: { sms_id: 1 } }; } }
-    }, { TOKEN_SMS: 'test-secret' });
-    await transport.sendSms(phone, 'test-message');
+        axios: { async post(address, data, config) {
+            url = address;
+            payload = data;
+            options = config;
+            return { data: { sms_id: 1 } };
+        } }
+    }, { TOKEN_SMS: 'test-secret' }, logger);
+    const codes = createSmsCodeService({ generate: () => '6358', send: transport.sendSms });
+    t.after(codes.close);
+    await codes.requestCode('+375 (29) 123-45-67', 'test-ip');
+    assert.equal(url, 'https://app.sms.by/api/v1/sendQuickSMS');
     assert.equal(payload.alphaname_id, 4879);
+    assert.equal(payload.token, 'test-secret');
+    assert.equal(payload.phone, phone);
+    assert.equal(payload.message, '6358 - код для подтверждения');
     assert.equal(options.timeout, 15000);
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(logs[0][1].smsId, 1);
+    assert.ok(logs[0][1].elapsedMs >= 0);
+    assert.ok(Number.isFinite(Date.parse(logs[0][1].at)));
     for (const data of [{ error: 'test-secret' }, { success: false }, {}, { sms_id: 0 }, { sms_id: 'invalid' }, null, 'invalid']) {
         const failed = load('services/smsService.js', { axios: { async post() { return { data }; } } }, { TOKEN_SMS: 'test-secret' });
         await assert.rejects(failed.sendSms(phone, '1234'), error => error.status === 502 && !error.message.includes('test-secret') && !error.message.includes('1234'));
     }
     const unavailable = load('services/smsService.js', { axios: { post() { assert.fail('Нет конфигурации — нет обращения к провайдеру'); } } });
     await assert.rejects(unavailable.sendSms(phone, '1234'), error => error.status === 503);
+
+    const timedOut = load('services/smsService.js', {
+        axios: { async post() { throw Object.assign(new Error('test-message'), {
+            code: 'ECONNABORTED', config: { token: 'test-secret', phone }
+        }); } }
+    }, { TOKEN_SMS: 'test-secret' }, logger);
+    await assert.rejects(timedOut.sendSms(phone, 'test-message'), error => error.status === 502);
+    assert.equal(logs[1][1].reason, 'timeout');
+    assert.ok(logs[1][1].elapsedMs >= 0);
+    for (const secret of [phone, '6358 - код для подтверждения', 'test-message', 'test-secret']) {
+        assert.ok(!JSON.stringify(logs).includes(secret));
+    }
 });
 
 test('Автоподстановка включается только в локальном режиме и сохраняет одноразовость', async t => {

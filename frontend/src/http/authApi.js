@@ -8,7 +8,7 @@ export const login = async(phone, code)=>{
 }
 
 export const requestSmsCode = async(phone) => {
-    const {data} = await $host.post('api/auth/requestSmsCode', {phone});
+    const {data} = await $host.post('api/auth/requestSmsCode', {phone}, { timeout: 20000 });
     return data;
 };
 

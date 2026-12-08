@@ -58,12 +58,15 @@ const internalEvents = new Set(['order_deleted', 'order_upload_notification_queu
 class authController {
 
     async requestSmsCode(req, res) {
+        const startedAt = Date.now();
         try {
             const localSms = usesLocalSms(req);
             const result = await smsCodes.requestCode(req.body.phone, req.ip, { localSms });
+            res.set('Server-Timing', `sms;dur=${Date.now() - startedAt}`);
             res.set('Cache-Control', 'no-store');
             return res.json(result);
         } catch (error) {
+            res.set('Server-Timing', `sms;dur=${Date.now() - startedAt}`);
             if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
             return res.status(error.status || 500).json({
                 message: error.status ? error.message : 'Ошибка отправки кода',

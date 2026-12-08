@@ -32,6 +32,18 @@ test('Код отправляется, не возвращается клиен�
     assert.throws(() => f.service.verifyCode(PHONE, '1234', IP), status(401));
 });
 
+test('Срок действия кода начинается после подтверждения API отправки', async t => {
+    let accept;
+    const f = fixture({ send: () => new Promise(resolve => { accept = resolve; }) });
+    t.after(f.service.close);
+    const sent = f.service.requestCode(PHONE, IP);
+    f.advance(10000);
+    accept();
+    await sent;
+    f.advance(5 * minute - 1);
+    assert.equal(f.service.verifyCode(PHONE, '1234', IP), PHONE);
+});
+
 test('Срок 5 минут, повторная отправка через 60 секунд, старый код недействителен', async t => {
     const f = fixture(); t.after(f.service.close);
     await f.service.requestCode(PHONE, IP);
