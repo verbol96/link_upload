@@ -95,7 +95,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
 
         if (validCodes.includes(code1)) {
             if (isAuth || localStorage.getItem('token')) {
-                if (!beforeSubmit || beforeSubmit(upload)) upload();
+                if (!beforeSubmit || beforeSubmit()) upload();
             } else {
                 const continueWithSms = async () => {
                     if (await sendSMS()) setIsFormSms(true);

@@ -490,7 +490,7 @@ const upload = async (freeMagnet = null) => {
     // ===== ОБЁРТКА С ВАЛИДАЦИЕЙ =====
     const handleSubmit = () => upload(freeMagnetForSubmit);
 
-    const handleBeforeSubmit = (continueAction) => {
+    const handleBeforeSubmit = (continueAction = null) => {
         if (Number(SumTeorIn()) < 10 && !minimumAcknowledged) {
             setContinueOrderAction(() => continueAction);
             setOrderPromptKind('minimum');
@@ -528,11 +528,15 @@ const upload = async (freeMagnet = null) => {
         if (file) acceptFreeMagnet(file);
     };
 
-    const continueWithoutMagnet = () => {
-        setOrderPromptResolved(true);
+    const resumeOrder = () => {
         setShowOrderPrompt(false);
-        continueOrderAction?.();
         setContinueOrderAction(null);
+        (continueOrderAction ?? handleSubmit)();
+    };
+
+    const continueAfterGift = () => {
+        setOrderPromptResolved(true);
+        resumeOrder();
     };
 
     const removeFreeMagnet = () => {
@@ -594,18 +598,18 @@ const upload = async (freeMagnet = null) => {
                                     <span role="img" aria-label="Подарок" className="text-[25px] leading-none">🎁</span> Вам подарок
                                 </h2>
                                 <p className="mt-2 text-sm leading-5 text-slate-600">Бесплатный фотомагнит 5×8 см к заказу.</p>
-                                {freeMagnetForSubmit && <div className="mt-5 grid grid-cols-[72px_minmax(0,1fr)] items-end gap-4"><label className="relative block h-[108px] w-[68px] cursor-pointer overflow-hidden rounded-lg bg-slate-100 shadow-sm focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77] focus-within:ring-offset-2"><img src={magnetPreviewUrl} alt="Фото для подарочного магнита" className="h-full w-full object-cover" /><span aria-hidden="true" className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#274C77] shadow-sm"><i className="bi bi-arrow-repeat text-sm" /></span><span className="sr-only">Заменить фото магнита</span><input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} /></label><button type="button" onClick={() => { setShowOrderPrompt(false); setOrderPromptResolved(true); continueOrderAction?.(); setContinueOrderAction(null); }} className="min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button></div>}
+                                {freeMagnetForSubmit && <div className="mt-5 grid grid-cols-[72px_minmax(0,1fr)] items-end gap-4"><label className="relative block h-[108px] w-[68px] cursor-pointer overflow-hidden rounded-lg bg-slate-100 shadow-sm focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77] focus-within:ring-offset-2"><img src={magnetPreviewUrl} alt="Фото для подарочного магнита" className="h-full w-full object-cover" /><span aria-hidden="true" className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#274C77] shadow-sm"><i className="bi bi-arrow-repeat text-sm" /></span><span className="sr-only">Заменить фото магнита</span><input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} /></label><button type="button" onClick={continueAfterGift} className="min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button></div>}
                                 {!freeMagnetForSubmit && <label className="mt-4 flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-[#274C77] px-4 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-within:outline-none focus-within:ring-2 focus-within:ring-[#274C77]/40 focus-within:ring-offset-2">
                                     Выбрать фото для магнита
                                     <input className="sr-only" type="file" accept="image/jpeg,image/png,image/heic,image/webp,image/bmp,.heic" onChange={handleMagnetFile} />
                                 </label>}
-                                {!freeMagnetForSubmit && <button type="button" onClick={continueWithoutMagnet} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить без подарка</button>}
+                                {!freeMagnetForSubmit && <button type="button" onClick={continueAfterGift} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить без подарка</button>}
                             </>
                         ) : (
                             <>
                                 <h2 id="order-prompt-title" className="mt-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">Минимальный заказ — 10 р</h2>
                                 <p className="mt-2 text-sm leading-5 text-slate-600">Сумма заказа сейчас {SumTeorIn()} р.</p>
-                                <button type="button" onClick={() => { setMinimumAcknowledged(true); setShowOrderPrompt(false); continueOrderAction?.(); setContinueOrderAction(null); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button>
+                                <button type="button" onClick={() => { setMinimumAcknowledged(true); resumeOrder(); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Продолжить</button>
                                 <button type="button" onClick={closeOrderPrompt} className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">Продолжить оформление</button>
                             </>
                         )}
