@@ -12,6 +12,7 @@ import { sendSms } from '../../http/authApi';
 import { $host } from '../../http';
 import { Button } from '../../ui/button';
 import MyModalComponent from './DescRow-infoEP';
+import { BelpostTracking } from './BelpostTracking';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog';
 import { toast } from 'sonner';
 import {
@@ -1383,14 +1384,12 @@ const sendSmsNew = async () => {
             </div>
             </>
             : null}
-              {(typePost==='R' || typePost==='R1' || typePost==='R2') &&
-                <div className='flex justify-end mt-2'>
-                <Button className='bg-[#274C77] text-white hover:bg-[#1E3A5D] hover:text-white' variant='secondary' onClick={()=>{handlePrint()}}><i style={{color: 'white', marginRight: 10}} className="bi bi-printer"></i> печать </Button>
-                </div>
-              }
 
 
 
+{['R', 'R1', 'R2'].includes(typePost) && (
+    <BelpostTracking key={codeOutside.trim()} number={codeOutside} onPrint={handlePrint} />
+)}
 {(typePost === 'E' || typePost === 'E1') && (
     <div className="mt-3">
         {codeOutside?.trim() ? (

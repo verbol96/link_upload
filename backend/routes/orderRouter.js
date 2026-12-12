@@ -4,9 +4,11 @@ const orderController = require('../controllers/orderController')
 const authMiddleware = require('../middleware/authMiddlware')
 const adminMiddleware = require('../middleware/adminMiddleware');
 const staffMiddleware = require('../middleware/staffMiddleware');
+const belpostController = require('../controllers/belpostController');
 
 router.post('/addOrder', authMiddleware, orderController.addOrder)
 router.get('/getAll', authMiddleware, staffMiddleware, orderController.getAll)
+router.post('/belpost/check', authMiddleware, staffMiddleware, belpostController.check)
 router.get('/getAllNewStart', authMiddleware, staffMiddleware, orderController.getAllNewStart)
 router.get('/getAllNew', authMiddleware, staffMiddleware, orderController.getAllNew)
 router.get('/getAllArchive', authMiddleware, staffMiddleware, orderController.getAllArchive)

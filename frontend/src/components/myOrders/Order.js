@@ -282,7 +282,7 @@ export const Order=({order,settings,priceList,expanded,onToggle})=>{
                             <OrderInfo
                                 icon="bi-building"
                                 label="Город"
-                                value={`${order.city||'—'}${order.typePost==='R'&&order.postCode?`, ${order.postCode}`:''}`}
+                                value={`${order.city||'—'}${['R','R1','R2'].includes(order.typePost)&&order.postCode?`, ${order.postCode}`:''}`}
                             />
                             <OrderInfo
                                 icon="bi-geo-alt"

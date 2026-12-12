@@ -1,5 +1,7 @@
 import { checkOrderEP, getOrderHistoryEP } from '../../http/epApi';
 import { useEffect, useState } from 'react';
+import { ShipmentHistory } from './ShipmentHistory';
+import { filterEuroPostHistory } from './euroPostHistory';
 import {
     Dialog,
     DialogContent,
@@ -15,114 +17,21 @@ import {
     Copy,
     Check,
     AlertCircle,
-    History
+    ChevronDown
 } from 'lucide-react';
 
-const Section = ({ icon: Icon, title, children, extra }) => (
-    <div className="min-w-0 rounded-xl border border-slate-200 p-4">
-        <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-800">
-            <Icon size={17} className="shrink-0 text-slate-500" />
-            {title}
-
-            {extra != null && (
-                <div className="ml-auto text-xs font-normal text-slate-400">
-                    {extra}
-                </div>
-            )}
-        </div>
-
-        {children}
-    </div>
-);
-
-const formatHistoryDate = (value) => {
-    if (!value) return '—';
-
-    const [date, time] = value.split(' ');
-    const formattedDate = date.split('-').reverse().join('.');
-
-    return time
-        ? `${formattedDate} · ${time.slice(0, 5)}`
-        : formattedDate;
-};
-
 const HistoryTimeline = ({ history, loading, error }) => (
-    <Section
-        icon={History}
-        title="История отправления"
-        extra={!loading && !error ? history.length : null}
-    >
-        {loading ? (
-            <div className="animate-pulse space-y-4">
-                {[1, 2, 3].map(item => (
-                    <div key={item} className="flex gap-3">
-                        <div className="mt-1 h-3 w-3 shrink-0 rounded-full bg-slate-200" />
-
-                        <div className="flex-1 space-y-2">
-                            <div className="h-3 w-2/3 rounded bg-slate-100" />
-                            <div className="h-2 w-1/3 rounded bg-slate-100" />
-                        </div>
-                    </div>
-                ))}
-            </div>
-        ) : error ? (
-            <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-xs text-red-600">
-                <AlertCircle size={16} className="shrink-0" />
-                {error}
-            </div>
-        ) : !history.length ? (
-            <div className="py-2 text-sm text-slate-400">
-                История отправления пока отсутствует
-            </div>
-        ) : (
-            <div className="pr-1">
-                {history.map((item, index) => {
-                    const isLatest = index === 0;
-                    const isLast = index === history.length - 1;
-
-                    return (
-                        <div key={item.id} className="relative pl-6">
-                            {!isLast && (
-                                <div className="absolute bottom-0 left-[5px] top-2 w-px bg-slate-200" />
-                            )}
-
-                            <div
-                                className={`absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 ${
-                                    isLatest
-                                        ? 'border-[#274C77] bg-[#274C77] ring-4 ring-[#274C77]/10'
-                                        : 'border-slate-300 bg-white'
-                                }`}
-                            />
-
-                            <div className={isLast ? 'pb-1' : 'pb-5'}>
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                                    <span
-                                        className={`text-sm font-medium ${
-                                            isLatest
-                                                ? 'text-[#274C77]'
-                                                : 'text-slate-700'
-                                        }`}
-                                    >
-                                        {item.status_to?.name || 'Неизвестный статус'}
-                                    </span>
-
-                                    <span className="whitespace-nowrap text-[11px] text-slate-400">
-                                        {formatHistoryDate(item.created_at)}
-                                    </span>
-                                </div>
-
-                                {item.info && (
-                                    <div className="mt-1 break-words text-xs leading-relaxed text-slate-500">
-                                        {item.info}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        )}
-    </Section>
+    <ShipmentHistory
+        history={history.map(item => ({
+            id: item.id,
+            date: item.created_at,
+            event: item.status_to?.name || 'Неизвестный статус',
+            place: item.info || ''
+        }))}
+        loading={loading}
+        error={error}
+        placeLabel="Описание"
+    />
 );
 
 const MyModalComponent = ({ isOpen, closeModal, codeOutside }) => {
@@ -182,7 +91,7 @@ const MyModalComponent = ({ isOpen, closeModal, codeOutside }) => {
                     throw new Error('Некорректный формат истории');
                 }
 
-                const sorted = [...data].sort((a, b) =>
+                const sorted = filterEuroPostHistory(data).sort((a, b) =>
                     (b.created_at || '').localeCompare(a.created_at || '') ||
                     b.id - a.id
                 );
@@ -283,8 +192,19 @@ const MyModalComponent = ({ isOpen, closeModal, codeOutside }) => {
                         </div>
                     ) : order && (
 
-                        /* Информация об отправлении */
-                        <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                        <details key={codeOutside} className="group min-w-0 rounded-lg border border-slate-300">
+                            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 [&::-webkit-details-marker]:hidden">
+                                <span className="min-w-0 flex-1 truncate" title={[order.status?.name, receiverName, order.stores?.finish?.name].filter(Boolean).join(' · ')}>
+                                    <span className="font-semibold text-[#274C77]">{order.status?.name || 'Неизвестно'}</span>
+                                    {receiverName && ` · ${receiverName}`}
+                                    {order.weight != null && ` · ${order.weight} кг`}
+                                    {order.payment_amount != null && ` · ${order.payment_amount} р`}
+                                </span>
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-white text-[#274C77]">
+                                    <ChevronDown size={18} className="transition-transform group-open:rotate-180" aria-hidden="true" />
+                                </span>
+                            </summary>
+                        <div className="mt-2 grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
 
                             {/* Получатель */}
                             <div className="min-w-0 space-y-3 p-4">
@@ -361,6 +281,7 @@ const MyModalComponent = ({ isOpen, closeModal, codeOutside }) => {
                                 </div>
                             </div>
                         </div>
+                        </details>
                     )}
 
                     {/* История отправления */}
