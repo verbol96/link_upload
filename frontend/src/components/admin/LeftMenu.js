@@ -26,8 +26,9 @@ export const LeftMenu = () => {
     const leftMenu = useSelector((state) => state.order.leftMenu);
     const user = useSelector((state) => state.private.user);
 
-    const isAuth = !!user?.role;
-    const userRole = user?.role || 'GUEST';
+    const authenticated = useSelector(state => state.auth.auth);
+    const isAuth = authenticated && !!user?.role;
+    const userRole = isAuth ? user.role : 'GUEST';
     const visibleGroups = getMenuForRole(userRole);
 
     const closeMenu = useCallback(
@@ -71,11 +72,16 @@ export const LeftMenu = () => {
         if (!window.confirm('Вы уверены, что хотите выйти?')) return;
 
         closeMenu();
-        dispatch({ type: 'authStatus', paylods: false });
-        dispatch(setUser({ user: {}, order: {} }));
-        await logout();
+        try {
+            // AppRouter проверяет токен при изменении authStatus.
+            await logout();
+        } catch {
+            window.alert('Не удалось выйти из аккаунта. Попробуйте ещё раз.');
+            return;
+        }
 
-        localStorage.removeItem('token');
+        dispatch(setUser({ user: {}, orders: [] }));
+        dispatch({ type: 'authStatus', paylods: false });
         sessionStorage.removeItem('logSessionId');
         sessionStorage.removeItem('logVisitCreated');
         sessionStorage.removeItem('logLastPage');
@@ -203,10 +209,15 @@ export const LeftMenu = () => {
                                 onClick={() => goTo('/myProfile')}
                                 className="flex items-center gap-2 min-w-0 flex-1 text-left"
                             >
-                                <i className="bi bi-person-circle text-[15px] font-semibold text-slate-700 shrink-0" />
-                                <div className="text-[12.5px] font-normal text-slate-700 truncate">
-                                    {getShortName(user?.FIO)}
-                                </div>
+                                <i className="bi bi-person-circle flex h-[26px] w-[26px] shrink-0 items-center justify-center text-[26px] leading-none text-slate-700" />
+                                <span className="flex min-w-0 flex-col justify-center text-[12.5px] font-normal leading-[16px] text-slate-700">
+                                    <span className="block truncate">{getShortName(user?.FIO)}</span>
+                                    {user.phone && (
+                                        <span className="block text-[10px] leading-[14px] tabular-nums text-slate-600">
+                                            {user.phone.replace(/^\+?375(\d{2})(\d{3})(\d{2})(\d{2})$/, '+375 ($1) $2-$3-$4')}
+                                        </span>
+                                    )}
+                                </span>
                             </button>
                             <button
                                 type="button"

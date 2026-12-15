@@ -44,8 +44,8 @@ export const MENU_GROUPS = [
             { label: 'Журнал расходов', path: '/expenses', icon: 'bi-cash-stack' },
             { label: 'Статистика',      path: '/statistic', icon: 'bi-bar-chart' },
             { label: 'Инструменты',     path: '/tools', icon: 'bi-tools' },
+            { label: 'Партнёры', path: '/partners', icon: 'bi-person-badge' },
             { label: 'Настройки',       path: '/setting', icon: 'bi-gear' },
-            { label: 'Редактор AI',     path: '/EditorAI', icon: 'bi-crop' },
         ],
     },
 ];

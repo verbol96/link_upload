@@ -20,6 +20,7 @@ router.get('/getLogUser', authMiddleware, adminMiddleware, authController.getLog
 router.delete('/deleteOldLogs', authMiddleware, adminMiddleware, authController.deleteOldLogs)
 router.delete('/deleteLogSession/:sessionId', authMiddleware, adminMiddleware, authController.deleteLogSession)
 router.delete('/deleteAllLogs', authMiddleware, adminMiddleware, authController.deleteAllLogs)
+router.get('/partners', authMiddleware, adminMiddleware, authController.partners)
 router.get('/clients', authMiddleware, staffMiddleware, authController.clients)
 router.get('/updateUsers', authMiddleware, adminMiddleware, authController.updateUsers)
 router.put('/clientUpdate/:id', authMiddleware, staffMiddleware, authController.clientUpdate)

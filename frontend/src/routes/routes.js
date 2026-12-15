@@ -7,6 +7,7 @@ import Users from "../pages/Users"
 import { Auth } from "../pages/Auth"
 import History from "../components/tools/History"
 import RedactorPhoto from "../pages/RedactorPhoto"
+import Partners from "../pages/Partners"
 import Expenses from "../pages/Expenses"
 import MyFiles from "../pages/MyFiles"
 import Tools from "../pages/Tools"
@@ -30,6 +31,7 @@ export const COMPONENT_MAP = {
     '/myProfile':  MyProfile,
     '/myFiles':    MyFiles,
     '/web':        Web,
+    '/partners':   Partners,
     '/expenses':   Expenses,
     '/statistic':  Statistic,
     '/setting':    Setting,

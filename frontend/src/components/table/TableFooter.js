@@ -1,8 +1,8 @@
 export const TableFooter = ({ filteredOrders, activeFilters = {} }) => {
     const countedOrders = filteredOrders.filter(el => ![0, 7, 8].includes(Number(el.status)));
     const filters = [
-        { label: 'glossy', active: activeFilters.glossy, match: photo => photo.paper === 'glossy' },
-        { label: 'lustre', active: activeFilters.lustre, match: photo => photo.paper === 'lustre' },
+        { label: 'glossy', active: activeFilters.glossy, match: photo => photo.type === 'photo' && photo.paper === 'glossy' },
+        { label: 'lustre', active: activeFilters.lustre, match: photo => photo.type === 'photo' && photo.paper === 'lustre' },
         { label: 'holst', active: activeFilters.holst, match: photo => photo.type === 'holst' },
         { label: 'magnit', active: activeFilters.magnit, match: photo => photo.type === 'magnit' },
         { label: 'A4', active: activeFilters.A4, match: photo => photo.format === 'а4' || photo.format === '<а4' },

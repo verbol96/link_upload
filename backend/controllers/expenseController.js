@@ -20,182 +20,101 @@ const PRODUCTION_CATEGORIES = [
     'plotter_paper', 'stretchers', 'photo_frames', 'packaging', 'other_materials',
 ];
 
-class ExpenseController {
+const values = require('../services/expenseValues');
 
-    // ============ СПИСОК РАСХОДОВ ============
+function whereFor(query) {
+    const where = {};
+    const from = query.from ? values.rangeDate(query.from) : null;
+    const to = query.to ? values.rangeDate(query.to) : null;
+    if (from && to && from > to) throw Object.assign(new Error('Начало периода позже окончания'), { status: 400 });
+    if (from || to) {
+        where.expenseDate = {};
+        if (from) where.expenseDate[Op.gte] = from;
+        if (to) where.expenseDate[Op.lte] = to;
+    }
+    if (query.category && query.category !== 'all') {
+        if (!VALID_CATEGORIES.includes(query.category)) throw Object.assign(new Error('Неизвестная категория'), { status: 400 });
+        where.category = query.category;
+    }
+    return where;
+}
+
+const publicExpense = expense => {
+    const data = expense.toJSON();
+    return { ...data, amount: Number(data.amount) };
+};
+
+function sendError(res, error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error('Expense error:', error.message);
+    return res.status(500).json({ error: 'Не удалось обработать расходы. Попробуйте ещё раз' });
+}
+
+class ExpenseController {
     async getAll(req, res) {
         try {
-            const { from, to, category } = req.query;
-
-            const where = {};
-
-            // Фильтр по датам
-            if (from || to) {
-                where.createdAt = {};
-                if (from) where.createdAt[Op.gte] = new Date(from);
-                if (to) {
-                    const toDate = new Date(to);
-                    toDate.setHours(23, 59, 59, 999);
-                    where.createdAt[Op.lte] = toDate;
-                }
-            }
-
-            // Фильтр по категории
-            if (category && category !== 'all') {
-                where.category = category;
-            }
-
-            const expenses = await Expense.findAll({
-                where,
-                order: [['createdAt', 'DESC']],
-            });
-
-            return res.json(expenses);
-
-        } catch (err) {
-            console.error('getAll expenses error:', err);
-            return res.status(500).json({ error: err.message });
-        }
+            const expenses = await Expense.findAll({ where: whereFor(req.query), order: [['expenseDate', 'DESC'], ['createdAt', 'DESC']] });
+            return res.json(expenses.map(publicExpense));
+        } catch (error) { return sendError(res, error); }
     }
 
-    // ============ ДОБАВИТЬ РАСХОД ============
     async add(req, res) {
         try {
-            const { category, amount, title } = req.body;
-
-            // Проверка категории
-            if (!VALID_CATEGORIES.includes(category)) {
-                return res.status(400).json({ error: 'Неизвестная категория' });
-            }
-
-            // Проверка суммы
-            if (amount === undefined || Number(amount) <= 0) {
-                return res.status(400).json({ error: 'Сумма должна быть больше 0' });
-            }
-
+            const { category, amount, title, expenseDate } = req.body;
+            if (!VALID_CATEGORIES.includes(category)) return res.status(400).json({ error: 'Неизвестная категория' });
             const expense = await Expense.create({
-                category,
-                amount: Number(amount),
-                title: title ? String(title).trim() : null,
+                category, amount: values.amount(amount), title: values.title(title),
+                expenseDate: expenseDate === undefined ? values.today() : values.expenseDate(expenseDate)
             });
-
-            return res.json(expense);
-
-        } catch (err) {
-            console.error('add expense error:', err);
-            return res.status(500).json({ error: err.message });
-        }
+            return res.json(publicExpense(expense));
+        } catch (error) { return sendError(res, error); }
     }
 
-    // ============ ОБНОВИТЬ РАСХОД ============
     async update(req, res) {
         try {
-            const { id } = req.params;
-            const { category, amount, title } = req.body;
-
-            const expense = await Expense.findByPk(id);
-            if (!expense) {
-                return res.status(404).json({ error: 'Расход не найден' });
-            }
-
+            const { category, amount, title, expenseDate } = req.body;
             const updateData = {};
-
             if (category !== undefined) {
-                if (!VALID_CATEGORIES.includes(category)) {
-                    return res.status(400).json({ error: 'Неизвестная категория' });
-                }
+                if (!VALID_CATEGORIES.includes(category)) return res.status(400).json({ error: 'Неизвестная категория' });
                 updateData.category = category;
             }
-
-            if (amount !== undefined) {
-                if (Number(amount) <= 0) {
-                    return res.status(400).json({ error: 'Сумма должна быть больше 0' });
-                }
-                updateData.amount = Number(amount);
-            }
-
-            if (title !== undefined) {
-                updateData.title = title ? String(title).trim() : null;
-            }
-
+            if (amount !== undefined) updateData.amount = values.amount(amount);
+            if (title !== undefined) updateData.title = values.title(title);
+            if (expenseDate !== undefined) updateData.expenseDate = values.expenseDate(expenseDate);
+            const expense = await Expense.findByPk(req.params.id);
+            if (!expense) return res.status(404).json({ error: 'Расход не найден' });
             await expense.update(updateData);
-
-            return res.json(expense);
-
-        } catch (err) {
-            console.error('update expense error:', err);
-            return res.status(500).json({ error: err.message });
-        }
+            return res.json(publicExpense(expense));
+        } catch (error) { return sendError(res, error); }
     }
 
-    // ============ УДАЛИТЬ РАСХОД ============
     async delete(req, res) {
         try {
-            const { id } = req.params;
-
-            const expense = await Expense.findByPk(id);
-            if (!expense) {
-                return res.status(404).json({ error: 'Расход не найден' });
-            }
-
+            const expense = await Expense.findByPk(req.params.id);
+            if (!expense) return res.status(404).json({ error: 'Расход не найден' });
             await expense.destroy();
-
-            return res.json({ ok: true, id });
-
-        } catch (err) {
-            console.error('delete expense error:', err);
-            return res.status(500).json({ error: err.message });
-        }
+            return res.json({ ok: true, id: req.params.id });
+        } catch (error) { return sendError(res, error); }
     }
 
-    // ============ СТАТИСТИКА ============
     async getStats(req, res) {
         try {
-            const { from, to } = req.query;
-
-            const where = {};
-            if (from || to) {
-                where.createdAt = {};
-                if (from) where.createdAt[Op.gte] = new Date(from);
-                if (to) {
-                    const toDate = new Date(to);
-                    toDate.setHours(23, 59, 59, 999);
-                    where.createdAt[Op.lte] = toDate;
-                }
-            }
-
-            const expenses = await Expense.findAll({ where });
-
-            // Общая сумма
-            const total = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
-
-            // По категориям
+            const expenses = await Expense.findAll({ where: whereFor(req.query) });
             const byCategory = {};
-            expenses.forEach(e => {
-                byCategory[e.category] = (byCategory[e.category] || 0) + Number(e.amount);
-            });
-
-            // Производственные vs административные
-            const totalProduction = expenses
-                .filter(e => PRODUCTION_CATEGORIES.includes(e.category))
-                .reduce((sum, e) => sum + Number(e.amount), 0);
-
-            const totalAdmin = total - totalProduction;
-
+            let total = 0;
+            let totalProduction = 0;
+            for (const expense of expenses) {
+                const cents = values.amountInCents(expense.amount);
+                total += cents;
+                byCategory[expense.category] = (byCategory[expense.category] || 0) + cents;
+                if (PRODUCTION_CATEGORIES.includes(expense.category)) totalProduction += cents;
+            }
             return res.json({
-                total: Number(total.toFixed(2)),
-                totalProduction: Number(totalProduction.toFixed(2)),
-                totalAdmin: Number(totalAdmin.toFixed(2)),
-                count: expenses.length,
-                byCategory: Object.entries(byCategory)
-                    .map(([key, value]) => ({ key, value: Number(value.toFixed(2)) }))
-                    .sort((a, b) => b.value - a.value),
+                total: total / 100, totalProduction: totalProduction / 100,
+                totalAdmin: (total - totalProduction) / 100, count: expenses.length,
+                byCategory: Object.entries(byCategory).map(([key, value]) => ({ key, value: value / 100 })).sort((a, b) => b.value - a.value)
             });
-
-        } catch (err) {
-            console.error('getStats error:', err);
-            return res.status(500).json({ error: err.message });
-        }
+        } catch (error) { return sendError(res, error); }
     }
 }
 

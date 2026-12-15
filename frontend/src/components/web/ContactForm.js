@@ -17,17 +17,14 @@ export const ContactForm = ({
         const textarea = noteRef.current;
         if (!textarea) return;
 
-        textarea.style.height = 'auto';
-        if (!other) {
-            textarea.style.height = `${textarea.scrollHeight}px`;
-            return;
-        }
+        const styles = window.getComputedStyle(textarea);
+        const lineHeight = parseFloat(styles.lineHeight) || (parseFloat(styles.fontSize) || 16) * 1.5;
+        const borders = (parseFloat(styles.borderTopWidth) || 0) + (parseFloat(styles.borderBottomWidth) || 0);
 
-        // Дополнительная пустая строка после введённого текста.
-        const originalValue = textarea.value;
-        textarea.value = `${originalValue}\n `;
-        textarea.style.height = `${textarea.scrollHeight}px`;
-        textarea.value = originalValue;
+        // Оставляем запас в одну строку, не меняя value и положение курсора.
+        textarea.style.boxSizing = 'border-box';
+        textarea.style.height = 'auto';
+        textarea.style.height = `${textarea.scrollHeight + borders + (other ? lineHeight : 0)}px`;
     }, [other]);
 
     const inputCls = "w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-[16px] md:text-[13px] font-normal text-slate-800 outline-none placeholder:text-slate-300 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition";

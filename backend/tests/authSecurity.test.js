@@ -344,6 +344,8 @@ test('SMS transport: прежний запрос к провайдеру, тай
 test('Автоподстановка включается только в локальном режиме и сохраняет одноразовость', async t => {
     const cases = [
         { localSms: true, expected: 200, devCode: '1234', sent: 0 },
+        { localSms: true, origin: 'http://localhost:3002', expected: 200, devCode: '1234', sent: 0 },
+        { localSms: true, origin: 'http://127.0.0.1:3002', expected: 200, devCode: '1234', sent: 0 },
         { localSms: false, expected: 200, sent: 1 },
         { localSms: true, STATUS: 'release', expected: 200, sent: 1 },
         { localSms: true, NODE_ENV: 'production', expected: 200, sent: 1 },
@@ -562,4 +564,33 @@ test('Подтверждённая оплата записывается сер�
     providerStatus = 6;
     await controller.getInvoicesPay({ body: { No: 42 } }, response());
     assert.deepEqual(updates, [['paid', 'order']]);
+});
+
+test('Вознаграждение меняет только PARTNER в собственном заказе; остальная цена не изменяется', async () => {
+    for (const [role, owner, amount, expected, saved] of [
+        ['PARTNER', claims.id, '12,30', 200, '12.30'],
+        ['PARTNER', claims.id, '0', 200, '0.00'],
+        ['PARTNER', claims.id, null, 200, null],
+        ['PARTNER', 'other-user', '10', 403],
+        ['USER', claims.id, '10', 403], ['WORKER', claims.id, '10', 403], ['ADMIN', claims.id, '10', 403],
+        ['PARTNER', claims.id, '-1', 400], ['PARTNER', claims.id, '1.005', 400], ['PARTNER', claims.id, '10000000000', 400]
+    ]) {
+        let committed = false;
+        const transaction = { LOCK: { UPDATE: 'UPDATE' }, async rollback() {}, async commit() { committed = true; } };
+        const order = { id: 'reward-order', userId: owner, price: '50', partnerReward: '5.00',
+            async update(fields) { Object.assign(this, fields); } };
+        const controller = load('controllers/orderController.js', {
+            '../models/models': { Order: { sequelize: { async transaction() { return transaction; } }, async findByPk() { return order; } } },
+            '../services/userAccessService': realUserAccess,
+            '../services/orderService': {}, '../services/telegram': {}, dotenv: { config() {} }
+        });
+        const res = response();
+        await controller.updateOrder({ user: claims, account: { ...claims, role }, params: { id: order.id }, body: { partnerReward: amount, price: '9999', userId: 'other-user' } }, res);
+        assert.equal(res.statusCode, expected);
+        assert.equal(committed, expected === 200);
+        assert.equal(order.price, '50');
+        assert.equal(order.userId, owner);
+        assert.equal(order.partnerReward, expected === 200 ? saved : '5.00');
+        if (expected === 200) assert.equal(res.body.partnerReward, saved);
+    }
 });

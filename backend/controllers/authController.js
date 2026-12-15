@@ -45,7 +45,7 @@ function usesLocalSms(req) {
     const host = req.get('host') || '';
     const origin = req.get('origin');
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
-        || (origin && !/^http:\/\/(localhost|127\.0\.0\.1):(3000|5173)$/i.test(origin))) {
+        || (origin && !/^http:\/\/(localhost|127\.0\.0\.1):(3000|3002|5173)$/i.test(origin))) {
         throw Object.assign(new Error('Локальный режим SMS доступен только с localhost'), { status: 403 });
     }
     return true;
@@ -194,7 +194,7 @@ class authController {
             if (req.body.phone !== undefined && smsCodes.normalizePhone(req.body.phone) !== req.account.phone) {
                 return res.status(403).json({ message: 'Можно изменять только свой профиль' });
             }
-            await userAccess.updateUser(req.user.id, req.user.id, { FIO: req.body.FIO }, { selfOnly: true });
+            await userAccess.updateUser(req.user.id, req.user.id, { FIO: req.body.FIO, lastSettlementDate: req.body.lastSettlementDate }, { selfOnly: true });
             return res.json([1]);
         } catch (error) { return userAccess.sendUserError(res, error); }
     }
@@ -387,6 +387,29 @@ async setLogUser(req, res) {
         }
     }
     
+    async partners(req, res) {
+        try {
+            const [rows] = await sequelize.query(`
+                SELECT u.id, u."FIO", u.phone, u.role, u."lastSettlementDate",
+                       COUNT(o.id)::integer AS "orderCount",
+                       COUNT(o."partnerReward")::integer AS "rewardCount",
+                       COALESCE(SUM(o."partnerReward"), 0) AS balance,
+                       COALESCE(SUM(CASE WHEN trim(o.price) ~ '^[+-]?[0-9]+([.,][0-9]+)?$'
+                           THEN replace(trim(o.price), ',', '.')::numeric ELSE 0 END), 0) AS "orderSum"
+                FROM users u
+                LEFT JOIN orders o ON o."userId" = u.id
+                    AND (u."lastSettlementDate" IS NULL OR
+                         o."createdAt" >= (u."lastSettlementDate"::timestamp AT TIME ZONE 'Europe/Minsk'))
+                WHERE u.role IN ('PARTNER', 'WORKER')
+                GROUP BY u.id
+                ORDER BY u."FIO", u.id
+            `);
+            return res.json(rows);
+        } catch (error) {
+            return res.status(500).json({ message: 'Не удалось загрузить расчёты партнёров' });
+        }
+    }
+
     async clients(req, res) {
         const {
             page = 1,

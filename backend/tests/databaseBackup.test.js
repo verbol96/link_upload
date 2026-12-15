@@ -285,3 +285,20 @@ test('Восстановление вставляет все таблицы и �
     assert.equal(new Set(inserts.map(c => c[1])).size, 12);
     assert.deepEqual(inserts.filter(c => c[1] === 'myFileItem').map(c => c[2].length), [1000, 1]);
 });
+
+test('Старые бэкапы расходов восстанавливают день создания по Минску, новая дата сохраняется', async () => {
+    const { models, service, calls } = fixture();
+    const data = await service.createDatabaseBackup();
+    data.expense = [
+        { id: 'legacy', category: 'rent', amount: 12.3, createdAt: '2026-11-30T22:00:00Z' },
+        { id: 'new', category: 'rent', amount: 12.3, expenseDate: '2026-10-10', createdAt: '2026-12-01T10:00:00Z' }
+    ];
+    const controller = load('controllers/settingsController.js', {
+        '../models/models': models, '../services/databaseBackup': service, dotenv
+    });
+    await controller.setCopyDB({ body: { file: data } }, { json() {}, status() { assert.fail('restore failed'); } });
+    const rows = calls.find(([operation, key]) => operation === 'insert' && key === 'expense')[2];
+    assert.equal(rows[0].expenseDate, '2026-12-01');
+    assert.equal(rows[1].expenseDate, '2026-10-10');
+    assert.equal(data.expense[0].expenseDate, undefined);
+});

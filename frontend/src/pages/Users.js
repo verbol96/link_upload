@@ -125,6 +125,7 @@ const Users = () => {
             if (!canSeeRole) {
                 delete payload.role;
                 delete payload.phone;
+                delete payload.lastSettlementDate;
             }
 
             const { data: result } = await $host.put(`api/auth/clientUpdate/${selectedUser.id}`, payload);
@@ -522,6 +523,13 @@ const Users = () => {
                                             </option>
                                         ))}
                                     </select>
+                                </div>
+                            )}
+
+                            {canSeeRole && formData.role === 'PARTNER' && (
+                                <div>
+                                    <label htmlFor="partner-settlement-date" className="text-[12px] font-medium text-[#475569]">Дата расчёта</label>
+                                    <Input id="partner-settlement-date" type="date" name="lastSettlementDate" value={formData.lastSettlementDate || ''} onChange={handleInputChange} />
                                 </div>
                             )}
 

@@ -15,7 +15,8 @@ const User = sequelize.define('user', {
   raion: { type: DataTypes.STRING },
   orderCount: { type: DataTypes.INTEGER },
   totalOrderSum: { type: DataTypes.FLOAT },
-  aboutUser: { type: DataTypes.STRING }
+  aboutUser: { type: DataTypes.STRING },
+  lastSettlementDate: { type: DataTypes.DATEONLY, allowNull: true }
 });
 
 const Order = sequelize.define('order', {
@@ -35,6 +36,7 @@ const Order = sequelize.define('order', {
   FIO: { type: DataTypes.STRING },
   phone: { type: DataTypes.STRING },
   price_deliver: { type: DataTypes.STRING },
+  partnerReward: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
   main_dir_id: { type: DataTypes.UUID },
   origin: { type: DataTypes.STRING },
   is_sms_add: { type: DataTypes.BOOLEAN },
@@ -118,7 +120,8 @@ const LogUser = sequelize.define('logUser', {
 const Expense = sequelize.define('expense', {
   id: { type: DataTypes.UUID, primaryKey: true, defaultValue: UUIDV4 },
   category: { type: DataTypes.STRING, allowNull: false },
-  amount: { type: DataTypes.FLOAT, allowNull: false },
+  amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+  expenseDate: { type: DataTypes.DATEONLY, allowNull: false, defaultValue: () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Minsk' }) },
   title: { type: DataTypes.STRING, allowNull: true }
 });
 

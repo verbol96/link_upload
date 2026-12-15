@@ -1,5 +1,6 @@
 const { Settings, SettingEditor, sequelize } = require('../models/models');
 const { backupModels, createDatabaseBackup } = require('../services/databaseBackup');
+const { rangeDate } = require('../services/expenseValues');
 
 require('dotenv').config()
 
@@ -102,7 +103,11 @@ class settingsController{
                 // 2. Восстановление таблиц
                 // От родительских к дочерним
                 for (const [key, model] of models) {
-                    const rows = data[key] || [];
+                    const rows = key === 'expense'
+                        ? (data[key] || []).map(row => !row.expenseDate && row.createdAt
+                            ? { ...row, expenseDate: rangeDate(row.createdAt) }
+                            : row)
+                        : data[key] || [];
 
                     if (!rows.length) continue;
 

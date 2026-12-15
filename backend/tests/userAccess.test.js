@@ -110,3 +110,61 @@ test('Пустые nullable поля существующей карточки �
     assert.equal(user.city, null);
     assert.equal(user.aboutUser, null);
 });
+
+test('ADMIN сохраняет и очищает календарную дату расчёта партнёра', async () => {
+    const f = fixture();
+    await f.service.updateUser('ADMIN', 'PARTNER', { lastSettlementDate: '2026-01-01' });
+    assert.equal(f.records.get('PARTNER').lastSettlementDate, '2026-01-01');
+    await f.service.updateUser('ADMIN', 'PARTNER', { lastSettlementDate: '' });
+    assert.equal(f.records.get('PARTNER').lastSettlementDate, null);
+    assert.equal(f.revoked.length, 0);
+});
+
+test('Дата расчёта защищена от изменения сотрудником, клиентом и некорректных значений', async () => {
+    for (const actor of ['WORKER', 'USER']) {
+        const f = fixture();
+        await assert.rejects(f.service.updateUser(actor, actor === 'WORKER' ? 'PARTNER' : actor, { lastSettlementDate: '2026-01-01' }), status(403));
+    }
+    const f = fixture();
+    for (const date of ['0000-01-01', '2026-02-30', '01-01-26', '2026-01-01T12:00:00Z', 123, {}]) {
+        await assert.rejects(f.service.updateUser('ADMIN', 'PARTNER', { lastSettlementDate: date }), status(400));
+    }
+    await assert.rejects(f.service.updateUser('ADMIN', 'USER', { lastSettlementDate: '2026-01-01' }), status(400));
+});
+
+test('Партнёр меняет только собственную дату расчёта', async () => {
+    const f = fixture();
+    await f.service.updateUser('PARTNER', 'PARTNER', { lastSettlementDate: '2026-02-01' }, { selfOnly: true });
+    assert.equal(f.records.get('PARTNER').lastSettlementDate, '2026-02-01');
+    f.records.set('other-partner', { id: 'other-partner', role: 'PARTNER', phone: '+375441234567' });
+    await assert.rejects(f.service.updateUser('PARTNER', 'other-partner', { lastSettlementDate: '2026-03-01' }), status(403));
+    await f.service.updateUser('PARTNER', 'PARTNER', { lastSettlementDate: null }, { selfOnly: true });
+    assert.equal(f.records.get('PARTNER').lastSettlementDate, null);
+});
+
+test('Сохранение даты через личный кабинет использует только авторизованного партнёра', async () => {
+    const f = fixture();
+    const controller = load('controllers/authController.js', {
+        '../models/models': f.models,
+        '../services/userAccessService': f.service,
+        '../services/orderService': { recalculateUserStats() {} },
+        '../services/smsCodeService': {},
+        '../services/smsService': {},
+        dotenv: { config() {} }
+    });
+    const res = { statusCode: 200, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } };
+    await controller.dataChange({ user: { id: 'PARTNER' }, account: f.records.get('PARTNER'),
+        body: { id: 'USER', userId: 'USER', role: 'ADMIN', lastSettlementDate: '2026-03-01' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(f.records.get('PARTNER').lastSettlementDate, '2026-03-01');
+    assert.equal(f.records.get('PARTNER').role, 'PARTNER');
+    assert.equal(f.records.get('USER').lastSettlementDate, undefined);
+});
+
+test('Дату расчёта сотрудника меняет только администратор', async () => {
+    const { service, records } = fixture();
+    const patch = { lastSettlementDate: '2026-12-01' };
+    await assert.rejects(service.updateUser('WORKER', 'WORKER', patch), status(403));
+    await service.updateUser('ADMIN', 'WORKER', patch);
+    assert.equal(records.get('WORKER').lastSettlementDate, patch.lastSettlementDate);
+});

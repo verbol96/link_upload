@@ -43,6 +43,18 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
     const isAdmin = userRole === 'ADMIN'
 
     const [sortKey, setSortKey] = useState('default')
+    const [dayFilter, setDayFilter] = useState(null)
+    const toggleDayFilter = () => setDayFilter(previous => previous
+        ? null
+        : new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Minsk' }))
+    const shiftDay = offset => {
+        setDayFilter(previous => {
+            if (!previous) return previous
+            const date = new Date(`${previous}T12:00:00Z`)
+            date.setUTCDate(date.getUTCDate() + offset)
+            return date.toISOString().slice(0, 10)
+        })
+    }
     const [activeProductFilter, setActiveProductFilter] = useState(null)
     const onlyGlossy = activeProductFilter === 'glossy'
     const onlyLustre = activeProductFilter === 'lustre'
@@ -166,6 +178,7 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
         })
         .filter(s => filterCheck.includes(Number(s.status)))
         .filter((order) => {
+            if (dayFilter) return order.createdAt.slice(0, 10) === dayFilter
             const orderDate = new Date(order.createdAt)
             if (isAdmin && (dateFrom || dateTo)) {
                 const day = order.createdAt.slice(0, 10)
@@ -174,11 +187,11 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
             return !startDate || !endDate || (orderDate >= startDate && orderDate <= endDate)
         })
         .filter((order) => {
-            if (onlyGlossy) return order.photos.some(el => el.paper === 'glossy')
+            if (onlyGlossy) return order.photos.some(el => el.type === 'photo' && el.paper === 'glossy')
             return true
         })
         .filter((order) => {
-            if (onlyLustre) return order.photos.some(el => el.paper === 'lustre')
+            if (onlyLustre) return order.photos.some(el => el.type === 'photo' && el.paper === 'lustre')
             return true
         })
         .filter((order) => {
@@ -373,6 +386,38 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
                                 <span className="hidden lg:inline">По цене</span>
                             </button>
                         )}
+                        <div role="group" aria-label="Заказы за день" className="flex h-[32px] shrink-0 items-center overflow-hidden rounded-md ring-1 ring-inset ring-[#E2E8F0]">
+                            <button
+                                type="button"
+                                onClick={() => shiftDay(-1)}
+                                disabled={!dayFilter}
+                                title="Предыдущий день"
+                                aria-label="Предыдущий день"
+                                className="flex h-full w-7 items-center justify-center text-slate-600 transition-colors hover:enabled:bg-slate-100 disabled:cursor-default disabled:opacity-30"
+                            >
+                                <i className="bi bi-chevron-left" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={toggleDayFilter}
+                                aria-pressed={Boolean(dayFilter)}
+                                aria-label="Фильтр заказов за день"
+                                title={dayFilter ? 'Показать все дни' : 'Показать заказы за сегодня'}
+                                className={`flex h-full w-8 items-center justify-center transition-colors ${dayFilter ? 'bg-[#274C77] text-white hover:bg-[#1E3A5D]' : 'text-slate-700 hover:bg-slate-100'}`}
+                            >
+                                <span className="text-[11px] font-medium">day</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => shiftDay(1)}
+                                disabled={!dayFilter}
+                                title="Следующий день"
+                                aria-label="Следующий день"
+                                className="flex h-full w-7 items-center justify-center text-slate-600 transition-colors hover:enabled:bg-slate-100 disabled:cursor-default disabled:opacity-30"
+                            >
+                                <i className="bi bi-chevron-right" aria-hidden="true" />
+                            </button>
+                        </div>
                         <button
                             className={`${filterButtonClass} max-md:hidden xl:ml-auto ${onlyGlossy ? 'ring-1 ring-inset ring-[#274C77] bg-[#274C77] text-white' : 'bg-white text-slate-700'}`}
                             onClick={() => toggleProductFilter('glossy')}

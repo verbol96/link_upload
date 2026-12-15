@@ -14,6 +14,9 @@ export default function privatePageReducer(state = defaultState, action) {
         case SET_USER: return {...state,   user: action.payload.user, 
                                             order: action.payload.orders
                                           }
+        case 'CHANGE_SETTLEMENT_DATE':
+            return state.user.id === action.payload.userId
+                ? { ...state, user: { ...state.user, lastSettlementDate: action.payload.date } } : state;
         case CHANGE_NAME: return {...state, user: {...state.user, FIO: action.payload}}
 
         case UPDATE_ORDER:
@@ -44,3 +47,5 @@ export const setUser = (data) => ({type: SET_USER, payload: data})
 export const changeName = (data) => ({type: CHANGE_NAME, payload: data})
 export const updateOrderPrivate = (orderId, data) =>({type: 'UPDATE_ORDER', payload: {orderId, data}})
 export const deleteOrder = (orderId) => ({type: DELETE_ORDER, payload: orderId});
+
+export const changeSettlementDate = (userId, date) => ({ type: 'CHANGE_SETTLEMENT_DATE', payload: { userId, date } });

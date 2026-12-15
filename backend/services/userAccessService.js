@@ -48,6 +48,21 @@ async function updateUser(actorId, targetId, patch, { selfOnly = false, staffOnl
             }
             fields.role = patch.role;
         }
+        if (patch.lastSettlementDate !== undefined && patch.lastSettlementDate !== target.lastSettlementDate) {
+            if (actor.role !== 'ADMIN' && !(actor.role === 'PARTNER' && actor.id === target.id)) {
+                fail(403, 'Можно изменять только дату собственного расчёта');
+            }
+            const date = patch.lastSettlementDate === '' ? null : patch.lastSettlementDate;
+            if (date !== null) {
+                if (!['PARTNER', 'WORKER'].includes(fields.role || target.role)) fail(400, 'Дата расчёта доступна только партнёрам и сотрудникам');
+                if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000-')
+                    || !Number.isFinite(Date.parse(`${date}T00:00:00Z`))
+                    || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+                    fail(400, 'Некорректная дата расчёта');
+                }
+            }
+            fields.lastSettlementDate = date;
+        }
         if (patch.phone !== undefined && patch.phone !== target.phone) {
             if (actor.role !== 'ADMIN') fail(403, 'Номер входа может изменять только ADMIN');
             fields.phone = normalizePhone(patch.phone);

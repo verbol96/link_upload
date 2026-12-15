@@ -1,4 +1,5 @@
 const userAccess = require('../services/userAccessService');
+const { normalizePartnerReward, mergedPartnerReward } = require('../services/partnerReward');
 const {User, Order, Photo, Settings, LogUser, File} = require('../models/models')
 
 
@@ -756,12 +757,20 @@ async markProcessed(req, res) {
             if (main_dir_id !== undefined && main_dir_id !== order.main_dir_id) {
                 throw Object.assign(new Error('Папка привязывается при создании папки заказа'), { status: 403 });
             }
+            if (req.body.partnerReward !== undefined && req.account.role !== 'PARTNER') {
+                throw Object.assign(new Error('Вознаграждение может изменять только партнёр в своём заказе'), { status: 403 });
+            }
             if (!userAccess.isStaff(req.account)) {
                 if (order.userId !== req.user.id || (phoneUser !== undefined && phoneUser !== req.account.phone)) {
                     throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
                 }
+                if (req.body.partnerReward !== undefined) {
+                    const partnerReward = normalizePartnerReward(req.body.partnerReward);
+                    await order.update({ partnerReward }, { transaction });
+                }
                 await transaction.commit();
-                return res.json({ id: order.id, userId: order.userId, photos: null });
+                return res.json({ id: order.id, userId: order.userId, photos: null,
+                    ...(req.body.partnerReward !== undefined ? { partnerReward: order.partnerReward } : {}) });
             }
 
             savedOrderId = order.id
@@ -1179,7 +1188,14 @@ async toJoinOrder(req, res) {
                     if (userId) userAccess.assertCanEdit(req.account, await User.findByPk(userId, { transaction: t }));
                 }
             }
-            await mainOrder.update({ other, price }, { transaction: t });
+            const fields = { other, price };
+            if (mainOrder.partnerReward != null || joinOrder.partnerReward != null) {
+                const owner = mainOrder.userId === joinOrder.userId && mainOrder.userId
+                    ? await User.findByPk(mainOrder.userId, { transaction: t }) : null;
+                const reward = mergedPartnerReward(mainOrder, joinOrder, owner?.lastSettlementDate);
+                if (reward !== undefined) fields.partnerReward = reward;
+            }
+            await mainOrder.update(fields, { transaction: t });
 
             const mainDir = await File.findByPk(mainOrder.main_dir_id, {
                 transaction: t
