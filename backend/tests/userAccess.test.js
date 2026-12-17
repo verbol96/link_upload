@@ -161,10 +161,11 @@ test('Сохранение даты через личный кабинет ис�
     assert.equal(f.records.get('USER').lastSettlementDate, undefined);
 });
 
-test('Дату расчёта сотрудника меняет только администратор', async () => {
+test('Дату расчёта сотрудника меняют он сам и администратор', async () => {
     const { service, records } = fixture();
     const patch = { lastSettlementDate: '2026-12-01' };
-    await assert.rejects(service.updateUser('WORKER', 'WORKER', patch), status(403));
+    await service.updateUser('WORKER', 'WORKER', patch, { selfOnly: true });
+    assert.equal(records.get('WORKER').lastSettlementDate, patch.lastSettlementDate);
     await service.updateUser('ADMIN', 'WORKER', patch);
     assert.equal(records.get('WORKER').lastSettlementDate, patch.lastSettlementDate);
 });

@@ -757,10 +757,11 @@ async markProcessed(req, res) {
             if (main_dir_id !== undefined && main_dir_id !== order.main_dir_id) {
                 throw Object.assign(new Error('Папка привязывается при создании папки заказа'), { status: 403 });
             }
-            if (req.body.partnerReward !== undefined && req.account.role !== 'PARTNER') {
-                throw Object.assign(new Error('Вознаграждение может изменять только партнёр в своём заказе'), { status: 403 });
+            const editsReward = req.body.partnerReward !== undefined;
+            if (editsReward && !['PARTNER', 'WORKER'].includes(req.account.role)) {
+                throw Object.assign(new Error('Вознаграждение могут менять партнёры и сотрудники в своих заказах'), { status: 403 });
             }
-            if (!userAccess.isStaff(req.account)) {
+            if (editsReward || !userAccess.isStaff(req.account)) {
                 if (order.userId !== req.user.id || (phoneUser !== undefined && phoneUser !== req.account.phone)) {
                     throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
                 }

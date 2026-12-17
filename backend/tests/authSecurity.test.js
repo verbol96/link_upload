@@ -566,13 +566,13 @@ test('Подтверждённая оплата записывается сер�
     assert.deepEqual(updates, [['paid', 'order']]);
 });
 
-test('Вознаграждение меняет только PARTNER в собственном заказе; остальная цена не изменяется', async () => {
+test('Вознаграждение меняет партнёр или сотрудник в собственном заказе; остальная цена не изменяется', async () => {
     for (const [role, owner, amount, expected, saved] of [
         ['PARTNER', claims.id, '12,30', 200, '12.30'],
         ['PARTNER', claims.id, '0', 200, '0.00'],
         ['PARTNER', claims.id, null, 200, null],
         ['PARTNER', 'other-user', '10', 403],
-        ['USER', claims.id, '10', 403], ['WORKER', claims.id, '10', 403], ['ADMIN', claims.id, '10', 403],
+        ['USER', claims.id, '10', 403], ['WORKER', claims.id, '10', 200, '10.00'], ['WORKER', 'other-user', '10', 403], ['ADMIN', claims.id, '10', 403],
         ['PARTNER', claims.id, '-1', 400], ['PARTNER', claims.id, '1.005', 400], ['PARTNER', claims.id, '10000000000', 400]
     ]) {
         let committed = false;

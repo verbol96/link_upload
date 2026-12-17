@@ -302,3 +302,43 @@ test('Старые бэкапы расходов восстанавливают 
     assert.equal(rows[1].expenseDate, '2026-10-10');
     assert.equal(data.expense[0].expenseDate, undefined);
 });
+
+test('JSON сохраняет даты, копейки и различие между нулевой и незаполненной выплатой', async () => {
+    // Реальные модели и bulkCreate, без подключения к PostgreSQL.
+    const { Sequelize } = require('sequelize');
+    const sequelize = new Sequelize({ dialect: 'postgres', logging: false });
+    const models = load('models/models.js', { '../db': sequelize });
+    const service = load('services/databaseBackup.js', { '../models/models': models });
+    const controller = load('controllers/settingsController.js', {
+        '../models/models': models, '../services/databaseBackup': service, dotenv
+    });
+    const source = {
+        user: [{ role: 'PARTNER', lastSettlementDate: '2026-12-01' }, { role: 'WORKER', lastSettlementDate: null }],
+        order: [{ partnerReward: '12.30' }, { partnerReward: '0.00' }, { partnerReward: null }],
+        expense: [{ category: 'rent', expenseDate: '2026-11-30', amount: '1234.56' }]
+    };
+    const restored = {};
+    const db = sequelize.getQueryInterface();
+    sequelize.transaction = async (options, callback) => (callback || options)({});
+    sequelize.query = async sql => { assert.match(sql, /setval/); };
+    db.select = async (model, table, options) => (source[model.name] || []).map(row =>
+        Object.fromEntries(Object.entries(row).filter(([field]) => options.attributes.includes(field)))
+    );
+    db.bulkDelete = async () => 0;
+    db.bulkInsert = async (table, rows) => { restored[table] = rows; return []; };
+
+    const file = JSON.parse(JSON.stringify(await service.createDatabaseBackup()));
+    await controller.setCopyDB({ body: { file } }, {
+        status(code) { assert.fail('Ошибка импорта: ' + code); },
+        json(value) { assert.equal(value, 'everything is okey'); }
+    });
+    for (const [key, rows] of Object.entries(source)) {
+        const inserted = restored[sequelize.models[key].getTableName()];
+        assert.equal(inserted.length, rows.length);
+        rows.forEach((row, i) => {
+            for (const [field, value] of Object.entries(row)) {
+                assert.equal(inserted[i][field], value, key + '.' + field);
+            }
+        });
+    }
+});

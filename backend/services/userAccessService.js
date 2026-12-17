@@ -49,7 +49,7 @@ async function updateUser(actorId, targetId, patch, { selfOnly = false, staffOnl
             fields.role = patch.role;
         }
         if (patch.lastSettlementDate !== undefined && patch.lastSettlementDate !== target.lastSettlementDate) {
-            if (actor.role !== 'ADMIN' && !(actor.role === 'PARTNER' && actor.id === target.id)) {
+            if (actor.role !== 'ADMIN' && !(['PARTNER', 'WORKER'].includes(actor.role) && actor.id === target.id)) {
                 fail(403, 'Можно изменять только дату собственного расчёта');
             }
             const date = patch.lastSettlementDate === '' ? null : patch.lastSettlementDate;
