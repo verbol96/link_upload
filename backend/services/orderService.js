@@ -1,11 +1,12 @@
 const { User, Order } = require('../models/models');
 
-async function recalculateUserStats(userId) {
+async function recalculateUserStats(userId, transaction) {
   try {
     // Получаем все заказы пользователя
     const orders = await Order.findAll({
       where: { userId },
-      attributes: ['price']
+      attributes: ['price'],
+      transaction
     });
 
     // Считаем количество и сумму
@@ -19,7 +20,8 @@ async function recalculateUserStats(userId) {
       orderCount,
       totalOrderSum: orderSum.toFixed(2)
     }, {
-      where: { id: userId }
+      where: { id: userId },
+      transaction
     });
     
     return;

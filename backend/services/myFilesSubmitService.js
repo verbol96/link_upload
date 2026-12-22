@@ -1,6 +1,8 @@
 const storage = require('./fileService');
 const { lockStorage } = require('./orderFilesService');
 const { checkoutEnabled, spendOnOrder } = require('./wallet');
+const { draftPrice } = require('./checkoutPrice');
+const { recalculateUserStats } = require('./orderService');
 
 const fs = require('fs/promises');
 const path = require('path');
@@ -215,6 +217,10 @@ exports.submitDraft = async (userId, requestData = {}) => {
     if (!nonEmptyFolders.length) {
       fail(400, 'Добавьте фотографии в заказ');
     }
+    const { bonusLimit } = requestData;
+    const useBonus = checkoutEnabled() && typeof bonusLimit === 'string' &&
+      /^\d{1,11}$/.test(bonusLimit) && BigInt(bonusLimit) > 0n;
+    if (useBonus) data.price = await draftPrice(nonEmptyFolders, transaction);
 
     // ===== Проверка всех файлов =====
 
@@ -423,6 +429,10 @@ const orderOther = [
       status: 'completed'
     }, { transaction });
 
+    const bonusSpent = useBonus
+      ? await spendOnOrder(order, BigInt(bonusLimit), transaction) || '0'
+      : '0';
+
     // ===== Обновление данных клиента =====
 
     if (user.role === 'USER') {
@@ -436,13 +446,9 @@ const orderOther = [
         raion: data.raion
       }, { transaction });
     }
+    if (useBonus) await recalculateUserStats(user.id, transaction);
 
     // ===== Завершение транзакции =====
-
-    const { bonusLimit } = requestData;
-    const bonusSpent = checkoutEnabled() && typeof bonusLimit === 'string' && /^\d{1,11}$/.test(bonusLimit)
-      ? await spendOnOrder(order, BigInt(bonusLimit), transaction) || '0'
-      : '0';
 
     await transaction.commit();
 

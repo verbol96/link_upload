@@ -20,6 +20,7 @@ const storage = require('../services/fileService');
 const { withStorageTransaction, removeOrderFiles, orderForEntry } = require('../services/orderFilesService');
 const { checkoutEnabled, spendOnOrder, orderBonusPayment, orderBonusNotes, refundOrderBonuses } = require('../services/wallet');
 const { readGiftPayload } = require('../services/giftFulfillment');
+const { websitePrice } = require('../services/checkoutPrice');
 
 require('dotenv').config()
 
@@ -207,9 +208,13 @@ class orderController{
                 }
 
                 const limit = req.body?.bonusLimit;
-                if (websiteCheckout && order.userId === req.user.id && order.status === 0 &&
-                    typeof limit === 'string' && /^\d{1,11}$/.test(limit) && BigInt(limit) > 0n) {
+                if (websiteCheckout && order.userId === req.user.id && order.status === 0 && order.isPayment === 'none' &&
+                    typeof limit === 'string' && /^\d{1,11}$/.test(limit) && BigInt(limit) > 0n &&
+                    !order.other?.toLowerCase().includes('переделать')) {
+                    const gross = await websitePrice(photos, req.body?.giftPhotoId, transaction);
+                    await order.update({ price: gross }, { transaction });
                     await spendOnOrder(order, BigInt(limit), transaction);
+                    await recalculateUserStats(order.userId, transaction);
                 }
                 const spent = websiteCheckout ? await orderBonusPayment(order.id, transaction) : '0';
                 // Блокировка заказа сериализует повторные запросы завершения.

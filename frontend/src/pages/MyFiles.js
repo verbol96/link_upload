@@ -813,6 +813,8 @@ export default function MyFiles() {
   const [checkout, setCheckout] = useState(false);
   const [wallet, setWallet] = useState(null);
   const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState(false);
+  const [walletRetry, setWalletRetry] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 const [completedOrder, setCompletedOrder] = useState(null);
 const submittingRef = useRef(false);
@@ -821,10 +823,10 @@ const submittingRef = useRef(false);
     const controller = new AbortController();
     $host.get('api/wallet/checkout', { signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setWallet(data); })
-      .catch(() => { if (!controller.signal.aborted) setWallet(null); })
+      .catch(() => { if (!controller.signal.aborted) setWalletError(true); })
       .finally(() => { if (!controller.signal.aborted) setWalletLoading(false); });
     return () => controller.abort();
-  }, [checkout]);
+  }, [checkout, walletRetry]);
   const [FIO, setFIO] = useState('');
   const [phone, setPhone] = useState('');
   const [typePost, setTypePost] = useState('E');
@@ -1334,6 +1336,7 @@ const submittingRef = useRef(false);
     setSelectedId(null);
     setError('');
     setWallet(null);
+    setWalletError(false);
     setWalletLoading(true);
     setCheckout(true);
 
@@ -1341,7 +1344,7 @@ const submittingRef = useRef(false);
   };
 
 const validateCheckout = async () => {
-  if (submittingRef.current || walletLoading) return;
+  if (submittingRef.current || walletLoading || walletError) return;
 
   const normalizedPhone = `+${phone.replace(/\D/g, '')}`;
   const validPhone = /^\+375(?:25|29|33|44)\d{7}$/.test(normalizedPhone);
@@ -1521,6 +1524,14 @@ const validateCheckout = async () => {
       <span>Ваши бонусы ({money(balanceCents / 100)})</span>
       <span className="whitespace-nowrap">−{money(bonusCents / 100)}</span>
     </div>}
+    {walletError && <p role="alert" className="text-sm text-red-700">
+      Не удалось проверить баланс бонусов.{' '}
+      <button type="button" className="underline" onClick={() => {
+        setWalletError(false);
+        setWalletLoading(true);
+        setWalletRetry(value => value + 1);
+      }}>Повторить</button>
+    </p>}
     <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
       <div>
         <div className="text-base font-semibold">К оплате за заказ</div>
@@ -1577,7 +1588,7 @@ const validateCheckout = async () => {
         <button
           type="button"
           onClick={validateCheckout}
-          disabled={submitting || walletLoading}
+          disabled={submitting || walletLoading || walletError}
           className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#274C77] px-6 text-[14px] font-medium text-white transition-colors hover:bg-[#1E3A5D] disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
         >
           {submitting ? (

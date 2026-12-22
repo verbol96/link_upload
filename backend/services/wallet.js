@@ -7,7 +7,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const rows = (sql, bind = {}, transaction) => sequelize.query(sql, { bind, transaction, type: QueryTypes.SELECT });
 const lock = transaction => rows('SELECT pg_advisory_xact_lock(72419104)', {}, transaction);
-const checkoutEnabled = () => process.env.STATUS === 'local' && process.env.NODE_ENV !== 'production';
+const checkoutEnabled = () => process.env.STATUS === 'release' ||
+    (process.env.STATUS === 'local' && process.env.NODE_ENV !== 'production');
 
 function cents(value) {
     if (typeof value !== 'string' || !/^\d{1,9}(?:[.,]\d{1,2})?$/.test(value.trim())) {

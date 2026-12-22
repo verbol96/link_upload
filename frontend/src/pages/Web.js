@@ -469,7 +469,7 @@ const upload = async (freeMagnet = null) => {
         currentFormat = null;
 
         const completed = await $host.post(`api/order/uploadCompleted/${userData.id}`,
-            bonusCents > 0 ? { bonusLimit: String(bonusCents) } : undefined);
+            bonusCents > 0 ? { bonusLimit: String(bonusCents), giftPhotoId: freeMagnet?.id } : undefined);
         if (bonusCents > 0 || Number(completed.data?.bonusSpent) > 0) setUploadedPayment(completed.data);
 
         setLogUser({
