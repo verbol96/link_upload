@@ -9,7 +9,7 @@ import { getSettings } from '../http/dbApi';
 import { $host } from '../http';
 import { toast } from 'sonner';
 import { partnerBalance } from '../lib/partnerReward';
-import { changeSettlementDate } from '../store/privatePageReducer';
+import { changeSettlementDate, setPrivateOrders } from '../store/privatePageReducer';
 
 const orderCountLabel = count => {
     const mod10 = count % 10;
@@ -91,6 +91,21 @@ const MyOrders = () => {
 
         getPriceList();
     }, []);
+
+    useEffect(() => {
+        const userId = user?.id;
+        if (!userId) return;
+
+        const controller = new AbortController();
+        $host.get(`api/order/ordersUser/${userId}`, { signal: controller.signal })
+            .then(({ data }) => {
+                if (!controller.signal.aborted) dispatch(setPrivateOrders(userId, data));
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) toast.error('Не удалось обновить список заказов');
+            });
+        return () => controller.abort();
+    }, [dispatch, user?.id]);
 
     const sortedOrders = useMemo(() => {
         const query = isPartner

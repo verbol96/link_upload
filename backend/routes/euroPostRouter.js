@@ -9,6 +9,7 @@ router.post('/sendOrder', authMiddleware, staffMiddleware, euroPostController.se
 router.post('/checkOrder', authMiddleware, staffMiddleware, euroPostController.checkOrder)
 router.post('/changeStatusEP', authMiddleware, staffMiddleware, euroPostController.changeStatusEP) //отмечаю оплаченные европочты
 router.get('/history', authMiddleware, staffMiddleware, euroPostController.getOrderHistory)
+router.get('/my-orders/:id/history', authMiddleware, euroPostController.getClientOrderHistory)
 router.get('/label/:number', authMiddleware, staffMiddleware, euroPostController.getLabel);
 
 router.post('/getInvoicesPay', authMiddleware, staffMiddleware, euroPostController.getInvoicesPay)

@@ -14,7 +14,7 @@ const TYPE_STYLES = {
 const getTypeStyle = (type) =>
     TYPE_STYLES[type] || { bg: 'bg-slate-100', text: 'text-slate-600', label: type };
 
-export const Pricing = () => {
+export const Pricing = ({ canEdit = false }) => {
     const [settings, setSettings] = useState([]);
 
     const [type, setType] = useState('photo');
@@ -94,7 +94,7 @@ export const Pricing = () => {
                             <th className="text-left px-2 py-1.5">Title</th>
                             <th className="text-left px-2 py-1.5">Name</th>
                             <th className="text-right px-2 py-1.5 w-[55px] md:w-[70px]">Цена</th>
-                            <th className="w-[28px] md:w-[36px]"></th>
+                            {canEdit && <th className="w-[28px] md:w-[36px]"></th>}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -119,7 +119,7 @@ export const Pricing = () => {
                                     <td className="px-2 py-1 text-right font-semibold text-slate-900 whitespace-nowrap">
                                         {el.price} р
                                     </td>
-                                    <td className="px-1 py-1 text-center">
+                                    {canEdit && <td className="px-1 py-1 text-center">
                                         <button
                                             onClick={() => DeleteSetting(el.id)}
                                             className="w-6 h-6 rounded inline-flex items-center justify-center
@@ -129,14 +129,14 @@ export const Pricing = () => {
                                         >
                                             <i className="bi bi-x text-[14px]" />
                                         </button>
-                                    </td>
+                                    </td>}
                                 </tr>
                             );
                         })}
 
                         {visibleSettings.length === 0 && (
                             <tr>
-                                <td colSpan={5} className="px-2 py-4 text-center text-slate-400 text-[12px]">
+                                <td colSpan={canEdit ? 5 : 4} className="px-2 py-4 text-center text-slate-400 text-[12px]">
                                     Пока нет ни одной позиции
                                 </td>
                             </tr>
@@ -146,7 +146,7 @@ export const Pricing = () => {
             </div>
 
             {/* === ФОРМА ДОБАВЛЕНИЯ — одной строкой === */}
-            <div className="w-full grid grid-cols-2 md:flex md:items-center gap-2 bg-white border border-slate-200 rounded-xl p-2">
+            {canEdit && <div className="w-full grid grid-cols-2 md:flex md:items-center gap-2 bg-white border border-slate-200 rounded-xl p-2">
 
                 <select
                     value={type}
@@ -188,7 +188,7 @@ export const Pricing = () => {
                 >
                     + Добавить
                 </button>
-            </div>
+            </div>}
 
             {/* === ДОСТАВКА === */}
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -204,7 +204,7 @@ export const Pricing = () => {
                             <span className="text-[12.5px] font-semibold text-slate-900 w-[44px] md:w-[50px] shrink-0 text-right">
                                 {value} р
                             </span>
-                            <input
+                            {canEdit && <><input
                                 value={input}
                                 onChange={(e) => set(e.target.value)}
                                 placeholder="новая"
@@ -219,7 +219,7 @@ export const Pricing = () => {
                                         disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                                 Изменить
-                            </button>
+                            </button></>}
                         </div>
                     ))}
                 </div>

@@ -56,7 +56,7 @@ const dotenv = { config() {} };
 test('Все актуальные модели экспортируются и JSON принимается существующим восстановлением', async () => {
     const { models, service, calls } = fixture();
     const data = JSON.parse(JSON.stringify(await service.createDatabaseBackup()));
-    assert.equal(Object.keys(data).length, 12);
+    assert.equal(Object.keys(data).length, 15);
     assert.deepEqual(Object.keys(data).sort(), Object.values(models.sequelize.models).map(m => m.name).sort());
     const controller = load('controllers/settingsController.js', {
         '../models/models': models, '../services/databaseBackup': service, dotenv
@@ -282,7 +282,7 @@ test('Восстановление вставляет все таблицы и �
         json(value) { assert.equal(value, 'everything is okey'); }
     });
     const inserts = calls.filter(c => c[0] === 'insert');
-    assert.equal(new Set(inserts.map(c => c[1])).size, 12);
+    assert.equal(new Set(inserts.map(c => c[1])).size, 15);
     assert.deepEqual(inserts.filter(c => c[1] === 'myFileItem').map(c => c[2].length), [1000, 1]);
 });
 
@@ -320,7 +320,7 @@ test('JSON сохраняет даты, копейки и различие ме�
     const restored = {};
     const db = sequelize.getQueryInterface();
     sequelize.transaction = async (options, callback) => (callback || options)({});
-    sequelize.query = async sql => { assert.match(sql, /setval/); };
+    sequelize.query = async sql => { assert.match(sql, /setval|pg_advisory_xact_lock/); };
     db.select = async (model, table, options) => (source[model.name] || []).map(row =>
         Object.fromEntries(Object.entries(row).filter(([field]) => options.attributes.includes(field)))
     );

@@ -18,4 +18,6 @@ router.use('/expense', expenseRouter)
 router.use('/my-files', myFilesRouter)
 router.use('/editor', editorRouter);
 
+router.use('/wallet', require('./walletRouter'));
+
 module.exports = router

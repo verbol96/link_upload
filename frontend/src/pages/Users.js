@@ -709,6 +709,9 @@ const Users = () => {
                                 <div className="flex flex-row flex-wrap justify-end gap-5 max-md:gap-2 mt-3 text-[12px] text-[#475569] bg-[#F1F5F9] border border-[#E2E8F0] w-full py-2 px-4 rounded-lg">
                                     <label>Всего заказов: {selectedUser?.orderCount || '0'} шт</label>
                                     <label>Сумма заказов: {selectedUser?.totalOrderSum || '0'} р</label>
+                                    {canSeeRole && selectedUser && <a className="text-[#274C77] underline" href={`/bonuses?client=${selectedUser.id}`}>
+                                        Баланс: {((Number(selectedUser.walletBalance) || 0) / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2 })} р
+                                    </a>}
                                 </div>
                             </div>
                         </div>

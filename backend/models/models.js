@@ -158,6 +158,11 @@ const MyFileDraft = sequelize.define('myFileDraft', {
 });
 
 const MyFileFolder = sequelize.define('myFileFolder', {
+  copies: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 1
+  },
   id: {
     type: DataTypes.UUID,
     primaryKey: true,
@@ -281,7 +286,39 @@ MyFileItem.belongsTo(MyFileFolder, {
   foreignKey: { name: 'folderId', allowNull: false }
 });
 
+const WalletRequest = sequelize.define('walletRequest', {
+  id: { type: DataTypes.UUID, primaryKey: true },
+  payload: DataTypes.JSONB
+}, { tableName: 'wallet_requests', timestamps: false });
+
+const WalletGrant = sequelize.define('walletGrant', {
+  id: { type: DataTypes.UUID, primaryKey: true },
+  client_id: DataTypes.UUID,
+  original: DataTypes.BIGINT,
+  remaining: DataTypes.BIGINT,
+  granted_at: DataTypes.DATE,
+  expires_on: DataTypes.DATEONLY,
+  source: DataTypes.TEXT,
+  comment: DataTypes.TEXT,
+  actor_id: DataTypes.UUID
+}, { tableName: 'wallet_grants', timestamps: false });
+
+const WalletEvent = sequelize.define('walletEvent', {
+  id: { type: DataTypes.UUID, primaryKey: true },
+  grant_id: DataTypes.UUID,
+  request_id: DataTypes.UUID,
+  debit_id: DataTypes.UUID,
+  action: DataTypes.TEXT,
+  cents: DataTypes.BIGINT,
+  occurred_at: DataTypes.DATE,
+  comment: DataTypes.TEXT,
+  actor_id: DataTypes.UUID
+}, { tableName: 'wallet_events', timestamps: false });
+
 module.exports = {
+  WalletRequest,
+  WalletGrant,
+  WalletEvent,
   User,
   Order,
   Photo,

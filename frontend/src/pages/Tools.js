@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { NavBar } from "../components/admin/NavBar";
 import BeforeAfter from "../components/tools/BeforeAfter";
-import LogsUser from "../components/tools/LogsUser";
 import History from "../components/tools/History";
 
 const TOOLS = [
     {id:"beforeAfter",title:"До / После",description:"Сравнение изображений",icon:"bi-images"},
-    {id:"logs",title:"Логи",description:"Действия пользователей",icon:"bi-list-ul"},
     {id:"history",title:"История",description:"Обновления сайта",icon:"bi-clock-history"}
 ];
 
 const Tools = () => {
-    const [activeTool,setActiveTool] = useState("logs");
+    const [activeTool,setActiveTool] = useState("beforeAfter");
     const [menuOpen,setMenuOpen] = useState(false);
 
     return (
@@ -29,7 +27,7 @@ const Tools = () => {
                     <aside className={`hidden lg:block shrink-0 transition-[width] duration-200 ${menuOpen?"w-[230px]":"w-[52px]"}`}>
                         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                             <div className={`h-10 flex items-center border-b border-slate-200 ${menuOpen?"justify-between px-3":"justify-center"}`}>
-                                {menuOpen&&<span className="text-[12px] font-medium text-slate-500">Инструменты</span>}
+                                {menuOpen&&<span className="text-[12px] font-medium text-slate-500">Tools</span>}
                                 <button type="button" onClick={()=>setMenuOpen(prev=>!prev)} title={menuOpen?"Свернуть меню":"Развернуть меню"} className="w-7 h-7 rounded-md text-slate-500 hover:bg-slate-100"><i className={`bi ${menuOpen?"bi-chevron-left":"bi-chevron-right"}`}/></button>
                             </div>
                             {TOOLS.map(tool=>{
@@ -44,7 +42,6 @@ const Tools = () => {
                     </aside>
                     <section className="flex-1 min-w-0">
                         {activeTool==="beforeAfter"&&<BeforeAfter />}
-                        {activeTool==="logs"&&<LogsUser />}
                         {activeTool==="history"&&<History />}
                     </section>
                 </div>

@@ -13,6 +13,8 @@ export const MENU_GROUPS = [
             { label: 'Редактор', path: '/redactor', icon: 'bi-crop' },
             { label: 'Клиенты',  path: '/users',    icon: 'bi-people' },
             { label: 'Файлы',    path: '/cloud',    icon: 'bi-folder2-open' },
+            { label: 'Tools', path: '/tools', icon: 'bi-tools' },
+            { label: 'Настройки', path: '/setting', icon: 'bi-gear' },
         ],
     },
     {
@@ -20,6 +22,7 @@ export const MENU_GROUPS = [
         roles: ['GUEST', 'WORKER', 'PARTNER', 'USER'],
         items: [
             { label: 'История заказов', path: '/myOrders', icon: 'bi-bag' },
+            { label: 'Подарки', path: '/gifts', icon: 'bi-gift' },
             //{ label: 'Личные данные',   path: '/myProfile', icon: 'bi-person-badge' },
             //{ label: 'Редактор',       path: '/templates', icon: 'bi-grid-1x2' },
             { label: 'Мои файлы',       path: '/myFiles', icon: 'bi-folder' },
@@ -31,6 +34,7 @@ export const MENU_GROUPS = [
         roles: ['ADMIN'],
         items: [
             { label: 'История заказов', path: '/myOrders', icon: 'bi-bag' },
+            { label: 'Подарки', path: '/gifts', icon: 'bi-gift' },
             //{ label: 'Личные данные',   path: '/myProfile', icon: 'bi-person-badge' },
             { label: 'Редактор',       path: '/templates', icon: 'bi-grid-1x2' },
             { label: 'Мои файлы',       path: '/myFiles', icon: 'bi-folder' },
@@ -43,9 +47,9 @@ export const MENU_GROUPS = [
         items: [
             { label: 'Журнал расходов', path: '/expenses', icon: 'bi-cash-stack' },
             { label: 'Статистика',      path: '/statistic', icon: 'bi-bar-chart' },
-            { label: 'Инструменты',     path: '/tools', icon: 'bi-tools' },
+            { label: 'Логи', path: '/logs', icon: 'bi-list-ul' },
+            { label: 'Бонусы', path: '/bonuses', icon: 'bi-stars' },
             { label: 'Партнёры', path: '/partners', icon: 'bi-person-badge' },
-            { label: 'Настройки',       path: '/setting', icon: 'bi-gear' },
         ],
     },
 ];
@@ -68,6 +72,7 @@ export const PUBLIC_ROUTES = [
 // Страницы, видимые гостям в меню, но требующие авторизации
 export const GUEST_PROTECTED_ROUTES = [
     '/myOrders',
+    '/gifts',
     '/myFiles',
     '/templates'
 ];

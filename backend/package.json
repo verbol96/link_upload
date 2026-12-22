@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js --local-sms",
-    "dev:local-sms": "npm run dev"
+    "dev:local-sms": "npm run dev",
+    "dev:local-sms:lan": "nodemon index.js --local-sms --local-sms-lan"
   },
   "keywords": [],
   "author": "",

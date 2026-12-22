@@ -1,6 +1,6 @@
 const {
     User, Order, Photo, File, Token, Settings, SettingEditor,
-    Expense, LogUser, MyFileDraft, MyFileFolder, MyFileItem, sequelize
+    Expense, LogUser, MyFileDraft, MyFileFolder, MyFileItem, WalletRequest, WalletGrant, WalletEvent, sequelize
 } = require('../models/models');
 
 // Порядок восстановления: родители перед дочерними таблицами.
@@ -16,7 +16,10 @@ const backupModels = [
     ['logUser', LogUser],
     ['myFileDraft', MyFileDraft],
     ['myFileFolder', MyFileFolder],
-    ['myFileItem', MyFileItem]
+    ['myFileItem', MyFileItem],
+    ['walletRequest', WalletRequest],
+    ['walletGrant', WalletGrant],
+    ['walletEvent', WalletEvent]
 ];
 
 async function createDatabaseBackup() {

@@ -12,11 +12,21 @@ import { FileForm } from "../components/web/FileForm"
 import { setLogUser } from "../http/authApi"
 import { $host } from "../http"
 
-// ============ БЛОК-СЕКЦИЯ ============
-const SectionBlock = ({ number, title, children, sectionRef }) => (
+const money = cents => (Number(cents) / 100).toLocaleString('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+}) + ' р';
 
-    <section ref={sectionRef} className="relative bg-white border border-slate-200/80 rounded-xl shadow-md
-                        mt-6 md:mt-4">
+const photoDiscounts = [
+    { threshold: 500, percent: 15 },
+    { threshold: 200, percent: 10 }
+];
+
+// ============ БЛОК-СЕКЦИЯ ============
+const SectionBlock = ({ number, title, children, sectionRef, topPadding = 'pt-7 md:pt-8', titleWeight = 'font-semibold' }) => (
+
+    <section ref={sectionRef} aria-label={title}
+        className="relative mt-6 rounded-xl border border-slate-200/80 bg-white shadow-md md:mt-4">
         <div className="absolute left-3 md:left-6 top-0 -translate-y-1/2
                         flex items-center gap-2 max-w-[calc(100%-24px)]">
             <span className="shrink-0 w-7 h-7 md:w-8 md:h-8 rounded-full bg-[#274C77]
@@ -24,15 +34,15 @@ const SectionBlock = ({ number, title, children, sectionRef }) => (
                             text-[11px] md:text-[12px] font-semibold text-white shadow-sm">
                 {number}
             </span>
-            <span className="h-7 md:h-8 flex items-center px-2.5 md:px-3.5 rounded-lg
+            <span className={`h-7 md:h-8 flex items-center px-2.5 md:px-3.5 rounded-lg
                             bg-[#EFF5FB] border border-[#274C77]/15
-                            text-[12px] md:text-[13.5px] font-semibold text-[#274C77]
-                            truncate">
+                            text-[12px] md:text-[13.5px] ${titleWeight} text-[#274C77]
+                            truncate`}>
                 {title}
             </span>
         </div>
 
-        <div className="p-3 md:p-5 pt-7 md:pt-8">
+        <div className={`px-3 pb-3 md:px-5 md:pb-5 ${topPadding}`}>
             {children}
         </div>
     </section>
@@ -60,10 +70,16 @@ const Web = () => {
     const [freeMagnetForSubmit, setFreeMagnetForSubmit] = useState(null)
     const [magnetPreviewUrl, setMagnetPreviewUrl] = useState('')
     const [minimumAcknowledged, setMinimumAcknowledged] = useState(false)
+    const [wallet, setWallet] = useState(null);
+    const [walletPending, setWalletPending] = useState(false);
+    const [walletError, setWalletError] = useState(false);
+    const [uploadedPayment, setUploadedPayment] = useState(null);
     const checkoutRef = useRef(null)
     const checkoutLoggedRef = useRef(false)
 
     const [FIO, setFIO] = useState('')
+    const [showNameError, setShowNameError] = useState(false);
+    const hasFullName = /^\S+\s+\p{L}\S*\p{L}/u.test(FIO.trim());
     const [phone, setPhone] = useState('')
     const [typePost, setTypePost] = useState('E')
     const [city, setCity] = useState('')
@@ -178,21 +194,15 @@ const Web = () => {
         return price
     }
 
-    const SumTeorIn = () => {
-        const totalCost = formats.reduce((sum, el) => {
-            return sum + PriceList(el.format) * el.files.length * el.copies;
-        }, 0);
-
-        const totalFiles = formats.reduce((sum, el) => {
-            return sum + el.files.length * el.copies;
-        }, 0);
-
-        let discount = 0;
-        if (totalFiles > 499) discount = 0.15;
-        else if (totalFiles > 199) discount = 0.10;
-
-        return (totalCost * (1 - discount)).toFixed(2);
-    };
+    const totalCost = formats.reduce((sum, el) => sum + PriceList(el.format) * el.files.length * el.copies, 0);
+    const totalFiles = formats.reduce((sum, el) => sum + el.files.length * el.copies, 0);
+    const discountPhotoCount = formats.reduce((sum, el) =>
+        sum + (el.type === 'photo' ? el.files.length * el.copies : 0), 0);
+    const discountIndex = photoDiscounts.findIndex(tier => discountPhotoCount >= tier.threshold);
+    const discount = photoDiscounts[discountIndex];
+    const nextDiscount = photoDiscounts[(discountIndex === -1 ? photoDiscounts.length : discountIndex) - 1];
+    const discountRate = (discount?.percent ?? 0) / 100;
+    const SumTeorIn = () => (totalCost * (1 - discountRate)).toFixed(2);
 
     const isHolst = () => formats.some((el) => el.type === "holst");
 
@@ -232,17 +242,50 @@ const Web = () => {
         }
     }
 
-    const ShowDiscount = () => {
-        const amount = formats.reduce((sum, el) => sum + el.files.length * el.copies, 0)
-        const totalCost = formats.reduce((sum, el) => sum + PriceList(el.format) * el.files.length * el.copies, 0);
-        if (amount > 499) return `Скидка 15% · без скидки ${totalCost.toFixed(2)} р`
-        if (amount > 199) return `Скидка 10% · без скидки ${totalCost.toFixed(2)} р`
-        return ''
-    }
-
     const totalPrice = other?.toLowerCase().includes('переделать') ? 0 : SumTeorIn();
     const deliveryPrice = typePost === 'R1' ? calcDelivery(typePost) : 0;
     const hasFiles = formats.some(f => f.files.length > 0);
+    const orderCents = Math.round(Number(totalPrice) * 100);
+    const balanceCents = Number(wallet?.balance || 0);
+    const bonusCents = Math.min(balanceCents, orderCents);
+    const showBonusBalance = wallet?.enabled && !walletError && balanceCents > 0;
+    const discountCents = discount && orderCents > 0 ? Math.round(totalCost * 100) - orderCents : 0;
+    const photosUntilDiscount = nextDiscount ? nextDiscount.threshold - discountPhotoCount : null;
+    const showDiscountProgress = orderCents > 0 && photosUntilDiscount > 0 && photosUntilDiscount < 50;
+    const showMaxDiscount = orderCents > 0 && !nextDiscount;
+    const showBreakdown = showBonusBalance || discountCents > 0 || showDiscountProgress || showMaxDiscount;
+
+    const loadWallet = async signal => {
+        setWalletPending(true);
+        setWalletError(false);
+        try {
+            const { data } = await $host.get('api/wallet/checkout', { signal });
+            if (!signal?.aborted) setWallet(data);
+            return data;
+        } catch (error) {
+            if (!signal?.aborted) setWalletError(true);
+            return null;
+        } finally {
+            if (!signal?.aborted) setWalletPending(false);
+        }
+    };
+
+    useEffect(() => {
+        if (!isAuth && !localStorage.getItem('token')) {
+            setWallet(null);
+            setWalletPending(false);
+            setWalletError(false);
+            return;
+        }
+        const controller = new AbortController();
+        loadWallet(controller.signal);
+        return () => controller.abort();
+    }, [isAuth, user?.id]);
+
+    const reviewAfterLogin = async () => {
+        const current = await loadWallet();
+        return Boolean(current && (!current.enabled || Number(current.balance) === 0 || !orderCents));
+    };
 
     useEffect(() => {
         if (!hasFiles || checkoutLoggedRef.current) return;
@@ -425,7 +468,9 @@ const upload = async (freeMagnet = null) => {
         stage = 'order_upload_complete';
         currentFormat = null;
 
-        await $host.post(`api/order/uploadCompleted/${userData.id}`);
+        const completed = await $host.post(`api/order/uploadCompleted/${userData.id}`,
+            bonusCents > 0 ? { bonusLimit: String(bonusCents) } : undefined);
+        if (bonusCents > 0 || Number(completed.data?.bonusSpent) > 0) setUploadedPayment(completed.data);
 
         setLogUser({
             event: 'order_upload_completed',
@@ -491,6 +536,10 @@ const upload = async (freeMagnet = null) => {
     const handleSubmit = () => upload(freeMagnetForSubmit);
 
     const handleBeforeSubmit = (continueAction = null) => {
+        if (!hasFullName) {
+            setShowNameError(true);
+            return false;
+        }
         if (Number(SumTeorIn()) < 10 && !minimumAcknowledged) {
             setContinueOrderAction(() => continueAction);
             setOrderPromptKind('minimum');
@@ -546,6 +595,8 @@ const upload = async (freeMagnet = null) => {
     };
 
     const closeOrderPrompt = () => {
+        setPhoneError('');
+        setShowNameError(false);
         setOrderPromptResolved(false);
         setShowOrderPrompt(false);
     };
@@ -570,7 +621,7 @@ const upload = async (freeMagnet = null) => {
             <div className="flex flex-col min-h-screen bg-slate-50">
                 <NavBar />
                 <div className="flex-1 w-[94%] mx-auto py-6">
-                    <PageAfterUpload amountPhoto={amountPhoto} phone={phone} />
+                    <PageAfterUpload amountPhoto={amountPhoto} phone={phone} payment={uploadedPayment} />
                 </div>
             </div>
         )
@@ -580,17 +631,17 @@ const upload = async (freeMagnet = null) => {
         <div className="flex flex-col min-h-screen bg-[#FAFBFD]">
             <NavBar />
 
-            {(showOrderPrompt || (phoneError && !showOrderPrompt)) && (
+            {(showOrderPrompt || phoneError || showNameError) && (
                 <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-5" role="presentation" onClick={closeOrderPrompt}>
                     <section role="dialog" aria-modal="true" aria-labelledby="order-prompt-title" onClick={event => event.stopPropagation()} className="relative w-full max-w-[410px] rounded-t-[12px] bg-[#F0F1F2] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_24px_70px_-20px_rgba(15,23,42,0.28)] sm:rounded-[12px] sm:px-7 sm:pb-4">
                         <button type="button" aria-label="Закрыть" onClick={closeOrderPrompt} className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
                             <i className="bi bi-x-lg text-sm" />
                         </button>
-                        {phoneError && !showOrderPrompt ? (
+                        {(phoneError || showNameError) && !showOrderPrompt ? (
                             <>
-                                <h2 id="order-prompt-title" className="mt-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">Проверьте номер телефона</h2>
-                                <p className="mt-2 text-sm leading-5 text-slate-600">{phoneError}</p>
-                                <button type="button" onClick={() => { setPhoneError(''); setOrderPromptResolved(false); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Понятно</button>
+                                <h2 id="order-prompt-title" className="mt-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#1E293B]">{phoneError ? 'Проверьте номер телефона' : 'Проверьте ФИО'}</h2>
+                                <p className="mt-2 text-sm leading-5 text-slate-600">{phoneError || 'Укажите фамилию и имя.'}</p>
+                                <button type="button" onClick={closeOrderPrompt} className="mt-4 min-h-12 w-full rounded-xl bg-[#274C77] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E3A5D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#274C77] focus-visible:ring-offset-2">Понятно</button>
                             </>
                         ) : orderPromptKind === 'gift' ? (
                             <>
@@ -617,7 +668,7 @@ const upload = async (freeMagnet = null) => {
                 </div>
             )}
 
-            <main className="flex-1 w-[94%] max-w-6xl mx-auto py-2 md:py-6">
+            <main className="mx-auto w-[94%] max-w-6xl flex-1 pt-2 pb-[calc(2rem+env(safe-area-inset-bottom))] md:pt-6 md:pb-10">
                 <div className="flex flex-col gap-6 md:gap-10 pt-4">
 
                     {/* ===== СЕКЦИЯ 1: ФОТО ===== */}
@@ -703,32 +754,6 @@ const upload = async (freeMagnet = null) => {
                             onDeleteFormat={DeleteFormat}
                         />
 
-                        {/* Итого */}
-                        
-                            <div className="mt-4 pt-3 border-t border-[#274C77]
-                                            flex items-center justify-between gap-3 flex-wrap">
-                                <span className="text-[11px] md:text-[12px] uppercase tracking-wider
-                                                font-semibold text-slate-400">
-                                    Сумма заказа
-                                </span>
-                                <div className="text-right ml-auto">
-                                    <span className="text-[20px] md:text-[26px] font-bold
-                                                    text-slate-900 tabular-nums leading-none">
-                                        {totalPrice} <span className="text-[14px] md:text-[15px] text-slate-400">р</span>
-                                    </span>
-                                    {ShowDiscount() && (
-                                        <div className="text-[11px] text-[#274C77] mt-1 font-medium">
-                                            {ShowDiscount()}
-                                        </div>
-                                    )}
-                                    {Number(SumTeorIn()) < 10 && (
-                                        <div className="text-[11px] text-slate-400 mt-1">
-                                            Минимальный заказ 10 р
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
                         {freeMagnetForSubmit && (
                             <div className="mt-4 grid grid-cols-[32px_minmax(0,1fr)_48px_auto] items-center gap-x-3 rounded-lg bg-slate-50 px-3 py-3 md:grid-cols-[40px_minmax(0,1fr)_56px_76px] md:gap-x-4 md:px-4">
                                 <span role="img" aria-label="Подарок" className="flex h-8 w-8 items-center justify-center text-[25px] leading-none md:h-10 md:w-10">
@@ -751,10 +776,82 @@ const upload = async (freeMagnet = null) => {
                         
                     </SectionBlock>
 
-                    {/* ===== СЕКЦИЯ 2: ДАННЫЕ ===== */}
-                    <SectionBlock number={2} title="Данные для отправки" sectionRef={checkoutRef}>
+                    <SectionBlock number={2} title="Сумма заказа" topPadding="pt-9 md:pt-10" titleWeight="font-normal">
+                        {walletError && <p className="text-sm text-slate-600" role="status">
+                            Не удалось загрузить баланс.{' '}
+                            <button type="button" className="underline" onClick={() => loadWallet()}>Повторить</button>
+                        </p>}
+                        <div aria-live="polite" className={`grid gap-4 text-[13px] font-normal text-slate-800 ${showBreakdown ? 'md:grid-cols-3 md:items-start md:gap-8 lg:gap-10' : ''}`}>
+                            {showBreakdown && <>
+                                <dl className="mb-0 flex items-baseline justify-between gap-3 md:flex-col md:items-center md:justify-center md:gap-1 md:text-center">
+                                    <dt className="font-semibold">За все фото <span className="font-normal">({totalFiles} шт.)</span></dt>
+                                    <dd className="mb-0 whitespace-nowrap text-base font-semibold tabular-nums text-slate-900 md:text-2xl">{money(orderCents + discountCents)}</dd>
+                                </dl>
+                                <div className="flex flex-col justify-center gap-3">
+                                    {(showDiscountProgress || showMaxDiscount) && (
+                                        <div className="flex items-center gap-2 text-[13px] text-slate-600">
+                                            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#274C77]/30 text-[#274C77]">
+                                                <i className="bi bi-percent text-base" />
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                            {nextDiscount ? (
+                                                <>
+                                                    <p className="mb-2 flex items-center justify-between gap-3 text-inherit">
+                                                        <span className="min-w-0">Ещё {photosUntilDiscount} фото до скидки <strong className="font-semibold">{nextDiscount.percent}%</strong></span>
+                                                        <span className="shrink-0 tabular-nums">{discountPhotoCount} / {nextDiscount.threshold}</span>
+                                                    </p>
+                                                    <div className="flex flex-col gap-1.5">
+                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
+                                                            role="progressbar" aria-label="Фото до следующего порога скидки"
+                                                            aria-valuemin={0} aria-valuemax={nextDiscount.threshold} aria-valuenow={discountPhotoCount}>
+                                                            <div className="h-full rounded-full bg-[#8FA6C0]" style={{ width: `${discountPhotoCount / nextDiscount.threshold * 100}%` }} />
+                                                        </div>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <p className="mb-0 text-[#274C77]">
+                                                    Максимальная скидка ({discount.percent}%)
+                                                </p>
+                                            )}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {(showBonusBalance || discountCents > 0) && (
+                                        <dl className="mb-0 space-y-2">
+                                            {discountCents > 0 && (
+                                                <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-2">
+                                                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#274C77]/30 text-[#274C77]">
+                                                        <i className="bi bi-tag text-base" />
+                                                    </span>
+                                                    <dt className="font-normal">Скидка {discount.percent}%</dt>
+                                                    <dd className="mb-0 whitespace-nowrap text-right tabular-nums text-[#274C77]">−{money(discountCents)}</dd>
+                                                </div>
+                                            )}
+                                            {showBonusBalance && (
+                                                <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-2">
+                                                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#274C77]/30 text-[#274C77]">
+                                                        <i className="bi bi-gift text-base" />
+                                                    </span>
+                                                    <dt className="min-w-0 font-normal">Ваши бонусы <span className="text-slate-600">({money(balanceCents)})</span></dt>
+                                                    <dd className="mb-0 whitespace-nowrap text-right tabular-nums text-[#274C77]">{bonusCents > 0 ? '−' : ''}{money(bonusCents)}</dd>
+                                                </div>
+                                            )}
+                                        </dl>
+                                    )}
+                                </div>
+                            </>}
+                            <dl className={`mb-0 flex items-center justify-between gap-3 rounded-lg bg-[#F3F6FA] px-3 py-2 ${showBreakdown ? 'md:flex-col md:items-center md:px-3 md:py-2.5 md:text-center' : ''}`}>
+                                <dt className="font-semibold">К оплате за заказ</dt>
+                                <dd className={`mb-0 whitespace-nowrap text-lg font-semibold tabular-nums text-slate-900 ${showBreakdown ? 'md:mt-1 md:text-2xl' : ''}`}>{money(orderCents - (showBonusBalance ? bonusCents : 0))}</dd>
+                            </dl>
+                        </div>
+                    </SectionBlock>
+
+                    {/* ===== СЕКЦИЯ 3: ДАННЫЕ ===== */}
+                    <SectionBlock number={3} title="Данные для отправки" sectionRef={checkoutRef}>
                         <ContactForm
                             FIO={FIO} setFIO={setFIO}
+                            nameError={showNameError && !hasFullName}
                             phone={phone} setPhone={setPhone}
                             typePost={typePost} setTypePost={setTypePost}
                             city={city} setCity={setCity}
@@ -771,17 +868,16 @@ const upload = async (freeMagnet = null) => {
                         />
                     </SectionBlock>
 
-                    {/* ===== ОТПРАВКА ===== */}
-                    <div className="flex flex-col md:flex-row md:items-center md:justify-end gap-3">
-                        <SendGroup
-                            phone={phone}
-                            upload={handleSubmit}
-                            beforeSubmit={handleBeforeSubmit}
-                            isAuth={isAuth}
-                            setIsValid={setIsValid}
-                            setPhoneError={setPhoneError}
-                        />
-                    </div>
+                    <SendGroup
+                        phone={phone}
+                        upload={handleSubmit}
+                        beforeSubmit={handleBeforeSubmit}
+                        isAuth={isAuth}
+                        setIsValid={setIsValid}
+                        setPhoneError={setPhoneError}
+                        afterLogin={reviewAfterLogin}
+                        checkoutPending={walletPending || walletError}
+                    />
                 </div>
             </main>
 

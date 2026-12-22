@@ -1,5 +1,8 @@
 const axios = require('axios');
+const { Op } = require('sequelize');
 const {Order, LogUser, sequelize} = require('../models/models')
+const { issueGiftInvoice, checkGiftInvoice, cancelGiftInvoice, recordGiftPaymentNotice } = require('../services/giftFulfillment');
+const { euroPostClientHistory } = require('../services/euroPostClientHistory');
 require('dotenv').config()
 
 const epApi = axios.create({
@@ -9,6 +12,24 @@ const epApi = axios.create({
     },
     timeout: 15000
 });
+
+const clientHistoryCache = new Map();
+const getClientHistory = number => {
+    const now = Date.now();
+    const cached = clientHistoryCache.get(number);
+    if (cached?.expires > now) return cached.request;
+    clientHistoryCache.delete(number);
+    if (clientHistoryCache.size >= 200) clientHistoryCache.delete(clientHistoryCache.keys().next().value);
+    const request = epApi.get('/api/external/postal/history', { params: { number } })
+        .then(({ data }) => {
+            if (!Array.isArray(data)) throw new Error('Неизвестный формат истории Европочты');
+            return euroPostClientHistory(data);
+        });
+    const entry = { request, expires: now + 120000 };
+    clientHistoryCache.set(number, entry);
+    request.catch(() => { entry.expires = Date.now() + 15000; });
+    return request;
+};
 
 class euroPostController {
 
@@ -24,14 +45,14 @@ class euroPostController {
   }
 
   sendOrder = async (req, res) => {
-      const { sum, OPS, phone, name1, name2 } = req.body;
+      const { sum, typePost, OPS, phone, name1, name2 } = req.body;
 
       const payload = {
           delivery_type: 1,
           weight: 0.5,
           is_auto_delivery: false,
 
-          payment_amount: Number(sum),
+          payment_amount: typePost === 'E1' ? 0 : Number(sum),
           declared_amount: Number(sum),
 
           packing_payer: 0,
@@ -86,6 +107,26 @@ class euroPostController {
                 'Ошибка получения истории отправления',
             details: error.response?.data || error.message
         });
+    }
+  }
+
+  getClientOrderHistory = async (req, res) => {
+    const { id } = req.params;
+    if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) {
+        return res.status(404).json({ message: 'Отправление не найдено' });
+    }
+
+    try {
+        const order = await Order.findOne({
+            where: { id, userId: req.user.id, typePost: ['E', 'E1'] },
+            attributes: ['codeOutside'],
+        });
+        const number = order?.codeOutside?.trim().toUpperCase();
+        if (!number) return res.status(404).json({ message: 'Отправление не найдено' });
+        return res.json({ number, history: await getClientHistory(number) });
+    } catch (error) {
+        if (error.response?.status === 404) return res.status(404).json({ message: 'Европочта пока не нашла отправление' });
+        return res.status(502).json({ message: 'Не удалось получить историю Европочты. Попробуйте позже.' });
     }
   }
 
@@ -184,6 +225,7 @@ class euroPostController {
     try {
       const order = await this.findInvoiceOrder(req.body.No, res);
       if (!order) return;
+      if (order.origin === 'gift') return res.json(await checkGiftInvoice(order.id));
       const { data: invoices } = await axios.get(url, { params: { token, AccountNo: order.order_number } });
       const invoice = invoices?.Items?.at(-1);
       if (!invoice?.InvoiceNo) return res.status(404).json({ error: 'Счёт не найден' });
@@ -193,7 +235,7 @@ class euroPostController {
       }
       return res.json(data);
     } catch (error) {
-      return res.status(502).json({ error: 'Не удалось проверить счёт' });
+      return res.status(error.status || 502).json({ error: error.status ? error.message : 'Не удалось проверить счёт' });
     }
   };
 
@@ -203,12 +245,15 @@ class euroPostController {
     try {
       const order = await this.findInvoiceOrder(AccountNo, res);
       if (!order) return;
+      if (order.origin === 'gift') return res.json(await issueGiftInvoice(order.id));
       const { data } = await axios.post('https://api.express-pay.by/v1/invoices/',
         { AccountNo: order.order_number, Amount, Currency: '933', Info }, { params: { token } });
-      if (data?.InvoiceNo) await Order.update({ isPayment: 'wait' }, { where: { id: order.id } });
+      if (data?.InvoiceNo) {
+        await Order.update({ isPayment: 'wait' }, { where: { id: order.id } });
+      }
       return res.json(data);
     } catch (error) {
-      return res.status(502).json({ error: 'Не удалось создать счёт' });
+      return res.status(error.status || 502).json({ error: error.status ? error.message : 'Не удалось создать счёт' });
     }
   };
 
@@ -219,6 +264,7 @@ class euroPostController {
     try {
       const order = await this.findInvoiceOrder(req.body.InvoiceNo, res);
       if (!order) return;
+      if (order.origin === 'gift') return res.json(await cancelGiftInvoice(order.id));
       const { data: invoices } = await axios.get(url, { params: { token, AccountNo: order.order_number } });
       const invoice = invoices?.Items?.[0];
       if (!invoice?.InvoiceNo) return res.status(404).json({ error: 'Счёт не найден' });
@@ -226,7 +272,7 @@ class euroPostController {
       await Order.update({ isPayment: 'none' }, { where: { id: order.id } });
       return res.json(data);
     } catch (error) {
-      return res.status(502).json({ error: 'Не удалось отменить счёт' });
+      return res.status(error.status || 502).json({ error: error.status ? error.message : 'Не удалось отменить счёт' });
     }
   };
 
@@ -243,9 +289,14 @@ payNotice = async (req, res) => {
     const AccountNo = parsedData.AccountNo;
 
     if (parsedData.CmdType === 1) {
+        const gift = await Order.findOne({ where: { order_number: AccountNo, origin: 'gift' }, attributes: ['id'] });
+        if (gift) {
+            await recordGiftPaymentNotice(gift.id);
+            return res.status(200).json('ok');
+        }
         await Order.update(
             { isPayment: 'paid' },
-            { where: { order_number: AccountNo } }
+            { where: { order_number: AccountNo, isPayment: { [Op.ne]: 'cancelled' } } }
         );
     }
 

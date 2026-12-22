@@ -4,6 +4,7 @@ import { NavBar } from '../components/admin/NavBar';
 import { ContactForm } from '../components/web/ContactForm';
 import { useSelector } from 'react-redux';
 import { getSettings } from '../http/dbApi';
+import { $host } from '../http';
 import {
   getDraft,
   createDraftFolder,
@@ -45,6 +46,7 @@ const Icon = ({ name, className = '' }) => (
 
 const errorText = error =>
   error?.response?.data?.message ||
+  (error?.response?.status === 413 ? 'Сервер отклонил файл из-за размера.' : '') ||
   error?.message ||
   'Произошла ошибка';
 
@@ -131,11 +133,13 @@ const findSetting = (folder, settings) => {
   );
 };
 
+const folderPrintCount = folder => (folder.items?.length || 0) * (folder.copies || 1);
+
 const folderTotal = (folder, settings) => {
   const price = priceNumber(findSetting(folder, settings)?.price);
   return price === null
     ? null
-    : Math.round(price * (folder.items?.length || 0) * 100) / 100;
+    : Math.round(price * folderPrintCount(folder) * 100) / 100;
 };
 
 
@@ -183,6 +187,7 @@ function FolderModal({ folder, settings, busy, onClose, onSave }) {
   );
 
   const [note, setNote] = useState(folder?.note || '');
+  const [copies, setCopies] = useState(String(folder?.copies || 1));
 
   const availableSettings = settings.filter(
     item => item.type === type
@@ -211,6 +216,7 @@ function FolderModal({ folder, settings, busy, onClose, onSave }) {
       type,
       settingId: selected.id,
       paperType: canChoosePaper ? paperType : null,
+      copies: Number(copies),
       note: note.trim()
     });
   };
@@ -359,6 +365,12 @@ function FolderModal({ folder, settings, busy, onClose, onSave }) {
               </div>
             </div>
           )}
+
+          <div>
+            <label htmlFor="folder-copies" className={labelClass}>Копий каждого файла</label>
+            <input id="folder-copies" type="number" inputMode="numeric" min={1} max={999} step={1} required
+              className={fieldClass} value={copies} onChange={event => setCopies(event.target.value)} />
+          </div>
 
           {/* Примечание */}
           <div>
@@ -537,7 +549,7 @@ function FolderCard({
         </div>
 
         <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1 text-[10px] text-[#94A3B8]">
-          <span>{folder.items?.length || 0} шт.</span>
+          <span>{folderPrintCount(folder)} шт.</span>
           <span>·</span>
           <span>{total === null ? '—' : money(total)}</span>
         </div>
@@ -799,9 +811,20 @@ function PhotoViewer({ item, onClose }) {
 export default function MyFiles() {
   const profile = useSelector(state => state.private.user);
   const [checkout, setCheckout] = useState(false);
+  const [wallet, setWallet] = useState(null);
+  const [walletLoading, setWalletLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 const [completedOrder, setCompletedOrder] = useState(null);
 const submittingRef = useRef(false);
+  useEffect(() => {
+    if (!checkout) return;
+    const controller = new AbortController();
+    $host.get('api/wallet/checkout', { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setWallet(data); })
+      .catch(() => { if (!controller.signal.aborted) setWallet(null); })
+      .finally(() => { if (!controller.signal.aborted) setWalletLoading(false); });
+    return () => controller.abort();
+  }, [checkout]);
   const [FIO, setFIO] = useState('');
   const [phone, setPhone] = useState('');
   const [typePost, setTypePost] = useState('E');
@@ -1059,7 +1082,7 @@ const submittingRef = useRef(false);
       file =>
 
         file.type.startsWith('image/') ||
-        /\.(heic|heif|tif|tiff)$/i.test(file.name)
+        /\.(jpe?g|png|webp|heic|heif|tiff?|avif)$/i.test(file.name)
     );
 
     if (accepted.length !== files.length) {
@@ -1114,7 +1137,8 @@ const submittingRef = useRef(false);
         await updateDraftFolder(modal.folder.id, {
           settingId: values.settingId,
           note: values.note,
-          paperType: values.paperType
+          paperType: values.paperType,
+          copies: values.copies
         });
 
         await loadDraft();
@@ -1130,7 +1154,8 @@ const submittingRef = useRef(false);
           format: setting?.title || setting?.name,
           settingId: values.settingId,
           note: values.note,
-          paperType: values.paperType
+          paperType: values.paperType,
+          copies: values.copies
         });
 
         setDraft(previous => ({
@@ -1230,14 +1255,18 @@ const submittingRef = useRef(false);
         sum + (folderTotal(folder, settings) || 0),
       0
     ) || 0;
+  const balanceCents = wallet?.enabled ? Number(wallet.balance) || 0 : 0;
+  const totalCents = Math.round(totalPrice * 100);
+  const bonusCents = Math.min(balanceCents, totalCents);
 
   const fileCount = draft?.folders.reduce(
     (sum, folder) => sum + (folder.items?.length || 0), 0
   ) || 0;
+  const printCount = draft?.folders.reduce((sum, folder) => sum + folderPrintCount(folder), 0) || 0;
 
   const canvasCount = draft?.folders.reduce(
     (sum, folder) =>
-      sum + (folder.type === 'holst' ? folder.items?.length || 0 : 0),
+      sum + (folder.type === 'holst' ? folderPrintCount(folder) : 0),
     0
   ) || 0;
 
@@ -1249,7 +1278,7 @@ const submittingRef = useRef(false);
   const calcDelivery = value => {
     if (!fileCount) return '0.00';
 
-    const weight = fileCount + 250 * canvasCount;
+    const weight = printCount + 250 * canvasCount;
     const amount = totalPrice;
 
     switch (value) {
@@ -1269,7 +1298,7 @@ const submittingRef = useRef(false);
       case 'R1':
       case 'R2': {
         if (isHolst()) {
-          const mass = fileCount * 3 + canvasCount * 700;
+          const mass = printCount * 3 + canvasCount * 700;
 
           return (
             tariff('R') +
@@ -1280,7 +1309,7 @@ const submittingRef = useRef(false);
 
         return (
           tariff('R1') +
-          0.48 * Math.max(0, Math.ceil((fileCount - 30) / 30))
+          0.48 * Math.max(0, Math.ceil((printCount - 30) / 30))
         ).toFixed(2);
       }
 
@@ -1304,13 +1333,15 @@ const submittingRef = useRef(false);
 
     setSelectedId(null);
     setError('');
+    setWallet(null);
+    setWalletLoading(true);
     setCheckout(true);
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
 const validateCheckout = async () => {
-  if (submittingRef.current) return;
+  if (submittingRef.current || walletLoading) return;
 
   const normalizedPhone = `+${phone.replace(/\D/g, '')}`;
   const validPhone = /^\+375(?:25|29|33|44)\d{7}$/.test(normalizedPhone);
@@ -1352,6 +1383,7 @@ const validateCheckout = async () => {
       postCode: postCode.trim(),
       other,
       price: totalPrice.toFixed(2),
+      ...(bonusCents > 0 ? { bonusLimit: String(bonusCents) } : {}),
       price_deliver: savedDeliveryPrice.toFixed(2)
     });
 
@@ -1398,8 +1430,9 @@ const validateCheckout = async () => {
 
 {completedOrder ? (
   <PageAfterUpload
-    amountPhoto={completedOrder.fileCount ?? fileCount}
+    amountPhoto={completedOrder.printCount ?? completedOrder.fileCount ?? printCount}
     phone={phone}
+    payment={Number(completedOrder.bonusSpent) > 0 ? completedOrder : undefined}
   />
 ) : loading ? (
             <div className="py-20 text-center text-sm text-[#94A3B8]">
@@ -1455,7 +1488,7 @@ const validateCheckout = async () => {
   <div className="space-y-3 p-4 pt-8 text-[13px] text-slate-700 md:p-6 md:pt-9">
     {draft.folders.map(folder => {
       const total = folderTotal(folder, settings);
-      const count = folder.items?.length || 0;
+      const count = folderPrintCount(folder);
 
       return (
         <div key={folder.id} className="flex items-center justify-between gap-3">
@@ -1484,16 +1517,20 @@ const validateCheckout = async () => {
       );
     })}
 
+    {bonusCents > 0 && <div className="flex items-center justify-between gap-3 text-sm text-[#274C77]">
+      <span>Ваши бонусы ({money(balanceCents / 100)})</span>
+      <span className="whitespace-nowrap">−{money(bonusCents / 100)}</span>
+    </div>}
     <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
       <div>
-        <div className="text-base font-semibold">Итого</div>
+        <div className="text-base font-semibold">К оплате за заказ</div>
         <div className="text-[11px] text-slate-400">
-          Всего файлов: {fileCount}
+          {printCount === fileCount ? `Всего файлов: ${fileCount}` : `Всего экземпляров: ${printCount}`}
         </div>
       </div>
 
       <span className="text-base font-semibold text-[#274C77]">
-        {money(totalPrice)}
+        {money((totalCents - bonusCents) / 100)}
       </span>
     </div>
   </div>
@@ -1540,7 +1577,7 @@ const validateCheckout = async () => {
         <button
           type="button"
           onClick={validateCheckout}
-          disabled={submitting}
+          disabled={submitting || walletLoading}
           className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#274C77] px-6 text-[14px] font-medium text-white transition-colors hover:bg-[#1E3A5D] disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
         >
           {submitting ? (
@@ -1699,7 +1736,7 @@ const validateCheckout = async () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,.heic,.heif,.tif,.tiff"
+                accept="image/*,image/heic,image/heif,.heic,.heif,.tif,.tiff"
                 multiple
                 className="hidden"
                 onChange={addFiles}

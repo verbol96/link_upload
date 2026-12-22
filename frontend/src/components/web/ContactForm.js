@@ -2,7 +2,7 @@ import InputMask from 'react-input-mask';
 import { useLayoutEffect, useRef } from 'react';
 
 export const ContactForm = ({
-    FIO, setFIO,
+    FIO, setFIO, nameError,
     phone, setPhone,
     typePost, setTypePost,
     city, setCity,
@@ -27,27 +27,28 @@ export const ContactForm = ({
         textarea.style.height = `${textarea.scrollHeight + borders + (other ? lineHeight : 0)}px`;
     }, [other]);
 
-    const inputCls = "w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-[16px] md:text-[13px] font-normal text-slate-800 outline-none placeholder:text-slate-300 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition";
-    const labelCls = "block mb-1 text-[10.5px] md:text-[11px] font-semibold text-slate-500";
-    const selectCls = "w-full h-10 rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-[16px] md:text-[13px] font-normal text-slate-700 outline-none appearance-none focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition";
+    const inputCls = "w-full h-11 rounded-lg border border-slate-200 bg-white px-3.5 text-[16px] md:h-10 md:px-3 md:text-[13px] font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition";
+    const labelCls = "absolute -top-px left-3 z-10 rounded-md bg-white px-2 py-0.5 text-[10.5px] leading-[14px] md:text-[11px] font-medium text-slate-500";
+    const selectCls = "w-full h-11 rounded-lg border border-slate-200 bg-white pl-3.5 pr-9 text-[16px] md:h-10 md:pl-3 md:pr-8 md:text-[13px] font-normal text-slate-700 outline-none appearance-none focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition";
 
     const isPost = typePost === 'R' || typePost === 'R1' || typePost === 'R2';
 
     return (
         <div className="w-full p-2 mt-2">
-            <div className="grid grid-cols-1 lg:grid-cols-[0.8fr_1.4fr] gap-3 lg:gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-[0.8fr_1.4fr] gap-3 lg:gap-2">
                 {/* ===== Левая колонка: ФИО + телефон ===== */}
-                <div className="flex flex-col gap-2 lg:gap-3">
-                    <div>
+                <div className="flex flex-col gap-3 lg:gap-3">
+                    <div className="relative pt-2">
                         <label className={labelCls}>ФИО</label>
                         <input
-                            className={inputCls}
+                            className={`${inputCls} ${nameError ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : ''}`}
                             value={FIO}
                             onChange={(e) => setFIO(e.target.value)}
-                            placeholder="ФИО"
+                            placeholder="Фамилия и имя"
+                            aria-invalid={nameError || undefined}
                         />
                     </div>
-                    <div>
+                    <div className="relative pt-2">
                         <label className={labelCls}>Телефон</label>
                         <InputMask
                             value={phone}
@@ -63,8 +64,8 @@ export const ContactForm = ({
                 </div>
 
                 {/* ===== Правая колонка: способ + адрес ===== */}
-                <div className="flex flex-col gap-2 lg:gap-3 max-lg:pt-4 max-lg:border-t max-lg:border-[#274C77] lg:self-start">
-                    <div>
+                <div className="flex flex-col gap-3 rounded-xl bg-[#F3F6FA] p-3.5 lg:gap-3.5 lg:self-start lg:bg-transparent md:p-4">
+                    <div className="relative pt-2">
                         <label className={labelCls}>Тип отправки (оплаты)</label>
                         <div className="relative">
                             <select
@@ -84,8 +85,8 @@ export const ContactForm = ({
 
                     {/* ===== Адрес ===== */}
                     {isPost ? (
-                        <div className="grid grid-cols-[3fr_5fr] md:grid-cols-[1fr_3fr] gap-2 lg:gap-3">
-                            <div>
+                <div className="grid grid-cols-[3fr_5fr] md:grid-cols-[1fr_3fr] gap-2">
+                            <div className="relative pt-2">
                                 <label className={labelCls}>Индекс</label>
                                 <input
                                     className={inputCls}
@@ -95,7 +96,7 @@ export const ContactForm = ({
                                     inputMode="numeric"
                                 />
                             </div>
-                            <div>
+                            <div className="relative pt-2">
                                 <label className={labelCls}>Область</label>
                                 <div className="relative">
                                     <select className={selectCls} value={oblast} onChange={(e) => setOblast(e.target.value)}>
@@ -110,22 +111,22 @@ export const ContactForm = ({
                                     <i className="bi bi-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none" />
                                 </div>
                             </div>
-                            <div className="col-span-2 md:col-span-1">
+                            <div className="relative col-span-2 pt-2 md:col-span-1">
                                 <label className={labelCls}>Город</label>
                                 <input className={inputCls} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Город" />
                             </div>
-                            <div className="col-span-2 md:col-span-1">
+                            <div className="relative col-span-2 pt-2 md:col-span-1">
                                 <label className={labelCls}>Улица, дом, квартира</label>
                                 <input className={inputCls} value={adress} onChange={(e) => setAdress(e.target.value)} placeholder="Улица, дом, квартира" />
                             </div>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-2 lg:gap-3">
-                            <div>
+                            <div className="relative pt-2">
                                 <label className={labelCls}>Город</label>
                                 <input className={inputCls} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Город" />
                             </div>
-                            <div>
+                            <div className="relative pt-2">
                                 <label className={labelCls}>Отделение или его адрес</label>
                                 <input className={inputCls} value={adress} onChange={(e) => setAdress(e.target.value)} placeholder="Номер отделения или адрес" />
                             </div>
@@ -135,13 +136,13 @@ export const ContactForm = ({
             </div>
 
             {/* ===== Примечание ===== */}
-            <div className="mt-4 pt-4 border-t border-[#274C77]">
+            <div className="relative mt-4 pt-2">
                 <label className={labelCls}>
                     Примечание <span className="font-normal text-slate-300">· необязательно</span>
                 </label>
                 <textarea
                     ref={noteRef}
-                    className="w-full resize-none overflow-hidden rounded-lg border border-slate-200 bg-white px-3 py-2 text-[16px] md:text-[13px] font-normal text-slate-800 outline-none placeholder:text-slate-300 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition"
+                    className="w-full resize-none overflow-hidden rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-[16px] md:px-3 md:py-2 md:text-[13px] font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#274C77] focus:ring-2 focus:ring-[#274C77]/10 transition"
                     rows={1}
                     value={other}
                     onChange={(e) => setOther(e.target.value)}

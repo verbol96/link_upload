@@ -18,6 +18,8 @@ const { sequelize } = require('../models/models');
 const {sendTelegramMessage, handleTelegramUpdate}=require('../services/telegram');
 const storage = require('../services/fileService');
 const { withStorageTransaction, removeOrderFiles, orderForEntry } = require('../services/orderFilesService');
+const { checkoutEnabled, spendOnOrder, orderBonusPayment, orderBonusNotes, refundOrderBonuses } = require('../services/wallet');
+const { readGiftPayload } = require('../services/giftFulfillment');
 
 require('dotenv').config()
 
@@ -54,6 +56,10 @@ class orderController{
             oblast, raion, codeOutside, price, price_deliver, other,
             notes, photo, status, origin
         } = req.body;
+
+        if (origin === 'website' && (typeof FIO !== 'string' || !/^\S+\s+\p{L}\S*\p{L}/u.test(FIO.trim()))) {
+            return res.status(400).json({ message: 'Укажите фамилию и имя.' });
+        }
 
         // === Расчёт даты отправки ===
         const dateSent = new Date();
@@ -170,14 +176,17 @@ class orderController{
 
     async uploadCompleted(req, res) {
         try {
-            const notification = await sequelize.transaction(async transaction => {
+            const result = await sequelize.transaction(async transaction => {
                 const order = await Order.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
                 if (!order) throw Object.assign(new Error('Заказ не найден'), { status: 404 });
                 if (!userAccess.isStaff(req.account) && order.userId !== req.user.id) {
                     throw Object.assign(new Error('Недостаточно прав'), { status: 403 });
                 }
                 const event = 'order_upload_notification_queued';
-                if (await LogUser.findOne({ where: { event, orderId: order.id }, transaction })) return null;
+                const websiteCheckout = checkoutEnabled() && order.origin === 'website';
+                if (await LogUser.findOne({ where: { event, orderId: order.id }, transaction })) {
+                    return { spent: websiteCheckout ? await orderBonusPayment(order.id, transaction) : '0', price: order.price };
+                }
 
                 const photos = await Photo.findAll({ where: { orderId: order.id }, transaction });
                 if (!order.main_dir_id || !photos.some(photo => photo.amount > 0)) {
@@ -197,10 +206,17 @@ class orderController{
                     products[key] = (products[key] || 0) + Number(photo.amount || 0) * Number(photo.copies || 1);
                 }
 
+                const limit = req.body?.bonusLimit;
+                if (websiteCheckout && order.userId === req.user.id && order.status === 0 &&
+                    typeof limit === 'string' && /^\d{1,11}$/.test(limit) && BigInt(limit) > 0n) {
+                    await spendOnOrder(order, BigInt(limit), transaction);
+                }
+                const spent = websiteCheckout ? await orderBonusPayment(order.id, transaction) : '0';
                 // Блокировка заказа сериализует повторные запросы завершения.
                 await LogUser.create({ event, eventType: 'info', orderId: order.id }, { transaction });
-                return { order, products };
+                return { notification: { order, products }, spent, price: order.price };
             });
+            const { notification, spent, price } = result;
             if (notification && process.env.STATUS === 'release') {
                 const { order, products } = notification;
                 const escape = value => String(value).replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
@@ -212,7 +228,7 @@ class orderController{
                     `💰 Итого: <b>${total} руб.</b>`
                 ].join('\n'));
             }
-            return res.json({ success: true });
+            return res.json({ success: true, bonusSpent: spent, price });
         } catch (error) {
             if (error.status) return res.status(error.status).json({ message: error.message });
             console.error('Ошибка завершения загрузки заказа:', error);
@@ -365,8 +381,10 @@ async getAll(req, res) {
         });
     }
 
+    const bonusNotes = await orderBonusNotes(orders.filter(order => order.origin === 'website').map(order => order.id));
     const moscowOrders = orders.map(order => ({
         ...order.toJSON(),
+        bonusNote: bonusNotes.get(order.id),
         createdAt: moment(order.createdAt)
             .tz('Europe/Moscow')
             .format(),
@@ -484,6 +502,7 @@ async getAll(req, res) {
 
 
 
+      const bonusNotes = await orderBonusNotes(orders.filter(order => order.origin === 'website').map(order => order.id));
       const moscowOrders = orders.map(order => {
 
         const moscowTime = moment(order.createdAt).tz('Europe/Moscow');
@@ -491,6 +510,7 @@ async getAll(req, res) {
         return {
 
           ...order.toJSON(),
+          bonusNote: bonusNotes.get(order.id),
 
           createdAt: moscowTime.format()
 
@@ -865,7 +885,7 @@ async markProcessed(req, res) {
 
                 is_sms_error, is_sms_add, is_sms_send,
 
-                is_sms_pay, date_sent
+                is_sms_pay, date_sent: date_sent === '' ? null : date_sent
 
             }
 
@@ -887,6 +907,12 @@ async markProcessed(req, res) {
 
 
 
+            if (order.origin === 'gift' && price !== undefined && Number(price) !== Number(order.price)) {
+                const payment = await readGiftPayload(order.id, transaction);
+                if (order.isPayment !== 'none' || payment.giftInvoice || payment.giftInvoiceUncertain || payment.giftPayment) {
+                    throw Object.assign(new Error('Номинал сертификата нельзя изменить после выставления счёта'), { status: 409 });
+                }
+            }
             await order.update(updateData, { transaction })
 
 
@@ -1184,6 +1210,12 @@ async toJoinOrder(req, res) {
             if (!mainOrder || !joinOrder) {
                 throw Object.assign(new Error('Заказ не найден'), { status: 404 });
             }
+            if ([mainOrder, joinOrder].some(order => order.origin === 'gift')) {
+                throw Object.assign(new Error('Заказ на подарок оформляется отдельно'), { status: 409 });
+            }
+            if (checkoutEnabled() && (await orderBonusPayment(mainOrder.id, t) !== '0' || await orderBonusPayment(joinOrder.id, t) !== '0')) {
+                throw Object.assign(new Error('Заказы с оплатой бонусами пока нельзя объединять'), { status: 409 });
+            }
             if (mainOrder.userId !== joinOrder.userId) {
                 for (const userId of new Set([mainOrder.userId, joinOrder.userId])) {
                     if (userId) userAccess.assertCanEdit(req.account, await User.findByPk(userId, { transaction: t }));
@@ -1388,9 +1420,19 @@ async toJoinOrder(req, res) {
                         throw Object.assign(new Error('Заказ в этом статусе удалить нельзя'), { status: 409 });
                     }
                 }
+                if (current.origin === 'gift') {
+                    if (current.isPayment === 'cancelled') return current;
+                    const payment = await readGiftPayload(current.id, transaction);
+                    if (current.isPayment !== 'none' || payment.giftPayment || payment.giftInvoice || payment.giftInvoiceUncertain) {
+                        throw Object.assign(new Error('По подарку уже выставлен счёт'), { status: 409 });
+                    }
+                    await current.update({ isPayment: 'cancelled' }, { transaction });
+                    return current;
+                }
                 const keepFiles = req.body?.keepFiles === true
                     && req.body?.fromCabinet !== true && userAccess.isStaff(req.account);
                 if (!keepFiles) await removeOrderFiles(current, transaction, stage);
+                if (checkoutEnabled()) await refundOrderBonuses(current, transaction);
                 await Order.destroy({ where: { id: current.id }, transaction });
                 await Photo.destroy({ where: { orderId: current.id }, transaction });
                 await LogUser.create({
@@ -1452,7 +1494,8 @@ async toJoinOrder(req, res) {
 
       });
 
-      return res.json(orders);
+      const bonusNotes = await orderBonusNotes(orders.filter(order => order.origin === 'website').map(order => order.id));
+      return res.json(orders.map(order => ({ ...order.toJSON(), bonusNote: bonusNotes.get(order.id) })));
 
     }
 

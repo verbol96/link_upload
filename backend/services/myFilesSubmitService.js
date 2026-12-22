@@ -1,5 +1,6 @@
 const storage = require('./fileService');
 const { lockStorage } = require('./orderFilesService');
+const { checkoutEnabled, spendOnOrder } = require('./wallet');
 
 const fs = require('fs/promises');
 const path = require('path');
@@ -281,7 +282,7 @@ const folderNotes = nonEmptyFolders
       lustre: 'люстр'
     }[folder.paperType];
 
-    const count = getFolderItems(folder).length;
+    const count = getFolderItems(folder).length * (folder.copies || 1);
 
     const label = [
       name,
@@ -332,6 +333,7 @@ const orderOther = [
     }, { transaction });
 
     let fileCount = 0;
+    let printCount = 0;
 
     // ===== Создание позиций и перенос файлов =====
 
@@ -342,13 +344,15 @@ const orderOther = [
     ) {
       const folder = nonEmptyFolders[index];
       const items = getFolderItems(folder);
+      const copies = folder.copies || 1;
+      printCount += items.length * copies;
 
       const photo = await Photo.create({
         orderId: order.id,
         type: folder.type,
         format: folder.format,
         amount: items.length,
-        copies: 1,
+        copies,
         paper: folder.paperType || null
       }, { transaction });
 
@@ -356,6 +360,7 @@ const orderOther = [
       const folderName = [
         String(index + 1).padStart(2, '0'),
         safeName(folder.name),
+        ...(copies > 1 ? [`копий_${copies}`] : []),
         folder.id.slice(0, 8)
       ].join('_');
 
@@ -376,14 +381,12 @@ const orderOther = [
           item.storedName
         );
 
-        const extension = path.extname(
-          item.originalName || item.storedName
-        );
+        const extension = path.extname(item.storedName);
 
         const baseName = safeName(
           path.basename(
             item.originalName || item.storedName,
-            extension
+            path.extname(item.originalName || item.storedName)
           )
         );
 
@@ -436,6 +439,11 @@ const orderOther = [
 
     // ===== Завершение транзакции =====
 
+    const { bonusLimit } = requestData;
+    const bonusSpent = checkoutEnabled() && typeof bonusLimit === 'string' && /^\d{1,11}$/.test(bonusLimit)
+      ? await spendOnOrder(order, BigInt(bonusLimit), transaction) || '0'
+      : '0';
+
     await transaction.commit();
 
     committed = true;
@@ -470,7 +478,10 @@ const orderOther = [
       orderId: order.id,
       orderNumber: order.order_number,
       mainDirId: mainDir.id,
-      fileCount
+      fileCount,
+      printCount,
+      bonusSpent,
+      price: order.price
     };
 
   } catch (error) {

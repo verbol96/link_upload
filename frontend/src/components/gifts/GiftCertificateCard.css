@@ -1,0 +1,54 @@
+.gift-certificate-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(60px, 28%, 180px);
+    align-items: center;
+    gap: clamp(8px, 2vw, 22px);
+    padding: clamp(12px, 3.2vw, 24px);
+    border: 1px solid #eee1bb;
+    border-radius: 16px;
+    color: #382f22;
+    background: radial-gradient(ellipse at 86% 54%, #f8e9b5 0%, transparent 52%), #fffaf0;
+}
+
+.gift-certificate-copy {
+    display: grid;
+    justify-items: start;
+    gap: 5px;
+    min-width: 0;
+}
+.gift-certificate-copy > :is(h3, p) { margin: 0; }
+
+.gift-certificate-copy .gift-certificate-title {
+    border-bottom: 2px solid #efcc69;
+    padding-bottom: 3px;
+    font-size: clamp(11px, 3vw, 15px);
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.gift-certificate-value {
+    font-size: clamp(23px, 6vw, 38px);
+    font-weight: 700;
+    letter-spacing: -.035em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.gift-certificate-value span { font-size: .6em; }
+.gift-certificate-sender, .gift-certificate-message { font-size: 13px; overflow-wrap: anywhere; }
+.gift-certificate-sender { color: #685638; }
+.gift-certificate-sender span { font-weight: 600; }
+.gift-certificate-message { color: #514638; line-height: 1.45; white-space: pre-wrap; }
+
+.gift-certificate-art {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+}
+
+@media (max-width: 360px) {
+    .gift-form-preview .gift-certificate-card { grid-template-columns: minmax(0, 1fr) 24%; }
+    .gift-form-preview .gift-certificate-title { max-width: 100%; white-space: normal; }
+}

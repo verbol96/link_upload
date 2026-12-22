@@ -8,6 +8,7 @@ const {recalculateUserStats} = require('../services/orderService')
 const moment = require('moment-timezone');
 const smsCodes = require('../services/smsCodeService');
 const { sendSms } = require('../services/smsService');
+const { claimSentGifts } = require('../services/giftFulfillment');
 const userAccess = require('../services/userAccessService');
 
 const refreshCookie = 'refreshToken';
@@ -44,9 +45,12 @@ function usesLocalSms(req) {
 
     const host = req.get('host') || '';
     const origin = req.get('origin');
-    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
-        || (origin && !/^http:\/\/(localhost|127\.0\.0\.1):(3000|3002|5173)$/i.test(origin))) {
-        throw Object.assign(new Error('Локальный режим SMS доступен только с localhost'), { status: 403 });
+    const fromLoopback = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+        && (!origin || /^http:\/\/(localhost|127\.0\.0\.1):(3000|3001|3002|5173)$/i.test(origin));
+    const lanOrigin = req.app.locals.localSmsLanOrigin;
+    const fromLan = lanOrigin && origin === lanOrigin && host === `192.168.1.2:${process.env.PORT}`;
+    if (!fromLoopback && !fromLan) {
+        throw Object.assign(new Error('Локальный режим SMS доступен только с разрешённого адреса разработки'), { status: 403 });
     }
     return true;
 }
@@ -91,6 +95,7 @@ class authController {
                 return { user: current, ...await issueSession(current, transaction) };
             });
             if (!session) return res.status(401).json({ message: 'Необходим повторный вход' });
+            await claimSentGifts(phone).catch(error => console.error('Ошибка получения подарочных сертификатов:', error.message));
             return sessionResponse(res, session.user, session);
         } catch (error) {
             if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
@@ -456,6 +461,9 @@ async setLogUser(req, res) {
             attributes: {
                 exclude: ['oblast', 'raion', 'updatedAt', ...(req.account.role === 'ADMIN' ? [] : ['role'])],
                 include: [
+                    ...(req.account.role === 'ADMIN' ? [[sequelize.literal(
+                        '(SELECT balance::text FROM wallet_balances WHERE client_id = "user"."id")'
+                    ), 'walletBalance']] : []),
                     [
                         sequelize.literal(`(
                             SELECT MAX("createdAt")

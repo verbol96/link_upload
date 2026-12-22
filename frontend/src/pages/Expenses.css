@@ -806,17 +806,37 @@
     .expenses-breakdown { width: 100%; padding: 10px; }
     .expenses-form[role="dialog"] {
         position: fixed;
-        left: 0; right: 0; top: auto; bottom: 0;
-        width: 100%; max-width: none; max-height: 90dvh;
+        left: 0; right: 0; top: auto; bottom: var(--expense-keyboard-inset, 0px);
+        width: 100%; max-width: none;
+        max-height: min(90dvh, calc(var(--expense-viewport-height, 100dvh) - 8px));
         transform: none; border-radius: 14px 14px 0 0;
-        padding: 22px 20px calc(18px + env(safe-area-inset-bottom));
+        gap: 8px;
+        padding: 12px 16px max(8px, calc(env(safe-area-inset-bottom) - var(--expense-keyboard-inset, 0px)));
         background: #f0f1f2;
     }
     .expenses-form[role="dialog"][data-state=open] { animation: expenses-sheet-in .2s ease-out both; }
     .expenses-form[role="dialog"][data-state=closed] { animation: expenses-sheet-out .15s ease-in both; }
-    .expenses-form h2 { font-size: 18px; text-align: left; padding-right: 22px; }
-    .expenses-form .expenses-field { background: white; height: 44px; font-size: 14px; }
-    .expenses-form .expenses-form-save { height: 42px; padding: 0 22px; font-size: 13px; }
+    .expenses-form h2 { margin: 0; font-size: 18px; line-height: 24px; text-align: left; padding-right: 28px; }
+    .expenses-form label { display: block; line-height: 1.25; }
+    .expenses-form label + .expenses-field { margin-top: 4px; }
+    .expenses-form .expenses-form-pair,
+    .expenses-form .expenses-form-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .expenses-form .expenses-field {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        padding-inline: 8px;
+        background: white;
+        font-size: 16px;
+        line-height: normal;
+    }
+    .expenses-form input[type="date"] { appearance: none; -webkit-appearance: none; font-size: 13px; }
+    .expenses-form input[type="date"]::-webkit-date-and-time-value { margin: 0; text-align: left; }
+    .expenses-form .expenses-form-actions { display: grid; padding-top: 2px; }
+    .expenses-form .expenses-form-actions button { width: 100%; margin: 0; height: 42px; font-size: 13px; }
+    .expenses-form .expenses-form-actions button[type="button"] { border: 1px solid var(--line); background: white; }
 }
 @keyframes expenses-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes expenses-sheet-out { from { transform: translateY(0); } to { transform: translateY(100%); } }

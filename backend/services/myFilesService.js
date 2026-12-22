@@ -7,6 +7,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const sequelize = require('../db');
 const { Op } = require('sequelize');
+const { isHeic } = require('./editor/imageService');
 const {
   MyFileDraft,
   MyFileFolder,
@@ -141,6 +142,12 @@ const publicItem = item => ({
 const validNote = note =>
   typeof note === 'string' && note.length <= 2000;
 
+const validateCopies = copies => {
+  if (!Number.isInteger(copies) || copies < 1 || copies > 999) {
+    fail(400, 'Укажите целое количество копий от 1 до 999');
+  }
+};
+
 const validatePaperType = (type, paperType) => {
   if (!PAPER_PRODUCTS.includes(type)) {
     if (paperType != null) {
@@ -196,6 +203,7 @@ exports.getDraft = async userId => {
       format: folder.format,
       settingId: folder.settingId,
       paperType: folder.paperType ?? null,
+      copies: folder.copies,
       note: folder.note || '',
       position: folder.position,
       items: folder.myFileItems
@@ -212,12 +220,14 @@ exports.createFolder = async (userId, data = {}) => {
     type = 'photo',
     settingId,
     paperType,
+    copies = 1,
     note = ''
   } = data;
 
   if (!TYPES.includes(type)) {
     fail(400, 'Некорректный тип папки');
   }
+  validateCopies(copies);
 
   if (!validNote(note)) {
     fail(400, 'Примечание не должно превышать 2000 символов');
@@ -288,6 +298,7 @@ exports.createFolder = async (userId, data = {}) => {
     note: note.trim(),
     cropMode: null,
     paperType: validatedPaperType,
+    copies,
     position: Number.isFinite(maxPosition)
       ? maxPosition + 1
       : 0
@@ -304,15 +315,17 @@ exports.updateFolder = async (userId, folderId, data) => {
     position,
     settingId,
     note,
-    paperType
+    paperType,
+    copies
   } = data;
 
   if (
-    [name, position, settingId, note, paperType]
+    [name, position, settingId, note, paperType, copies]
       .every(value => value === undefined)
   ) {
     fail(400, 'Нет данных для изменения');
   }
+  if (copies !== undefined) validateCopies(copies);
 
   if (
     name !== undefined &&
@@ -364,7 +377,7 @@ exports.updateFolder = async (userId, folderId, data) => {
 
     if (
       folder.type === 'template' &&
-      (settingId !== undefined || paperType != null)
+      (settingId !== undefined || paperType != null || copies !== undefined)
     ) {
       fail(400, 'Настройки фотополосок нельзя изменить');
     }
@@ -393,6 +406,7 @@ exports.updateFolder = async (userId, folderId, data) => {
     if (name !== undefined) folder.name = name.trim();
     if (position !== undefined) folder.position = position;
     if (note !== undefined) folder.note = note.trim();
+    if (copies !== undefined) folder.copies = copies;
 
     if (paperType !== undefined) {
       folder.paperType = validatePaperType(
@@ -521,7 +535,11 @@ exports.uploadFile = async (userId, folderId, file, uploadId) => {
   }
 
   const folder = await ownedFolder(userId, folderId);
-  const extension = path.extname(file.name || '').toLowerCase();
+  const uploadedExtension = path.extname(file.name || '').toLowerCase();
+  const heicExtension = ['.heic', '.heif'].includes(uploadedExtension);
+  const alreadyJpeg = heicExtension && file.data[0] === 0xff && file.data[1] === 0xd8 && file.data[2] === 0xff;
+  const heic = !alreadyJpeg && (heicExtension || isHeic(file.data));
+  const extension = alreadyJpeg ? '.jpg' : heic && !heicExtension ? '.heic' : uploadedExtension;
   const mimeType = EXTENSIONS[extension];
 
   if (!mimeType) {
@@ -560,14 +578,11 @@ exports.uploadFile = async (userId, folderId, file, uploadId) => {
     }
   }
 
-  const isHeic =
-    extension === '.heic' || extension === '.heif';
-
   const draftId = folder.draftId;
 
   const storedName =
     uploadId.toLowerCase() +
-    (isHeic ? '.jpg' : extension);
+    (heic ? '.jpg' : extension);
 
   const filePath = originalPath(draftId, storedName);
 
@@ -591,7 +606,7 @@ exports.uploadFile = async (userId, folderId, file, uploadId) => {
   try {
     await fs.mkdir(incomingDir, { recursive: true });
 
-    if (isHeic) {
+    if (heic) {
       await fs.writeFile(heicInputPath, file.data, {
         flag: 'wx'
       });
@@ -611,12 +626,15 @@ exports.uploadFile = async (userId, folderId, file, uploadId) => {
           }
         );
       } catch (error) {
-        console.error(
-          '[MyFiles] heif-convert:',
-          error.stderr || error.message
-        );
-
-        fail(400, 'Не удалось преобразовать HEIC в JPEG');
+        try {
+          await execFileAsync(process.execPath, [
+            path.join(__dirname, 'convertDraftHeic.js'),
+            heicInputPath, jpegOutputPath, String(JPEG_QUALITY)
+          ], { timeout: CONVERSION_TIMEOUT, maxBuffer: 1024 * 1024 });
+        } catch (fallbackError) {
+          console.error('[MyFiles] HEIC:', error.stderr || error.message, fallbackError.stderr || fallbackError.message);
+          fail(400, 'Не удалось преобразовать HEIC в JPEG');
+        }
       }
 
       tempFilePath = jpegOutputPath;
@@ -739,7 +757,7 @@ exports.uploadFile = async (userId, folderId, file, uploadId) => {
           storedName,
           path: filePath,
           size: storedSize,
-          mimeType: isHeic ? 'image/jpeg' : mimeType,
+          mimeType: heic ? 'image/jpeg' : mimeType,
           uploadStatus: 'uploaded',
           cropConfirmed: false,
           position: 0

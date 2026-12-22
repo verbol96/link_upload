@@ -345,6 +345,7 @@ test('Автоподстановка включается только в лок
     const cases = [
         { localSms: true, expected: 200, devCode: '1234', sent: 0 },
         { localSms: true, origin: 'http://localhost:3002', expected: 200, devCode: '1234', sent: 0 },
+        { localSms: true, origin: 'http://localhost:3001', expected: 200, devCode: '1234', sent: 0 },
         { localSms: true, origin: 'http://127.0.0.1:3002', expected: 200, devCode: '1234', sent: 0 },
         { localSms: false, expected: 200, sent: 1 },
         { localSms: true, STATUS: 'release', expected: 200, sent: 1 },

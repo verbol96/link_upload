@@ -4,8 +4,9 @@ import { Button } from '../../ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../../ui/dialog';
 import { Package } from 'lucide-react';
 import { ShipmentHistory } from './ShipmentHistory';
+import { printBelpostFullLabel } from './BelpostFullLabel';
 
-export const BelpostTracking = ({ number, onPrint }) => {
+export const BelpostTracking = ({ number, onPrint, labelOrder }) => {
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState(null);
@@ -48,6 +49,17 @@ export const BelpostTracking = ({ number, onPrint }) => {
                 >
                     <i className="bi bi-printer" aria-hidden="true" />
                 </Button>
+                {labelOrder && <Button
+                    type="button"
+                    className="gap-1.5 bg-[#274C77] text-white hover:bg-[#1E3A5D] hover:text-white"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => printBelpostFullLabel({ ...labelOrder, track: code })}
+                    title="Полный ярлык Белпочты 10 × 15 см"
+                >
+                    <i className="bi bi-printer" aria-hidden="true" />
+                    full
+                </Button>}
                 {code && (
                 <Button
                     type="button"

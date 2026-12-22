@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { requestSmsCode, login } from "../../http/authApi";
 
-export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, setPhoneError }) => {
+export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, setPhoneError, afterLogin, checkoutPending }) => {
     const [codeCheck, setCodeCheck] = useState('')
     const [isFormSms, setIsFormSms] = useState(false)
     const [isSendSMS, setIsSendSMS] = useState(false)
@@ -70,7 +70,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
             try {
                 await login(phone, codeCheck);
                 setIsFormSms(false);
-                await upload();
+                if (!afterLogin || await afterLogin()) await upload();
             } catch (error) {
                 toast.error(error.response?.data?.message || 'Не удалось подтвердить код');
             } finally {
@@ -126,7 +126,7 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
                 <button
                     type="button"
                     onClick={ClickBtn}
-                    disabled={busy}
+                    disabled={busy || checkoutPending}
                     className="w-full md:w-auto md:min-w-[220px] h-11 px-6 rounded-lg
                             bg-[#274C77] hover:bg-[#1E3A5D] text-white
                             text-[13px] font-medium transition-colors"

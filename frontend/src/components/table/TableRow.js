@@ -106,7 +106,7 @@ export const TableRow = ({
     };
 
     const NotesWarning = () => {
-        const hasNotes = order.notes || order.other;
+        const hasNotes = order.notes || order.other || order.bonusNote;
 
         return (
             <span className="inline-flex w-[15px] h-[15px] border-[0.5px] rounded-[3px] border-gray-200 items-center justify-center">
@@ -174,6 +174,9 @@ export const TableRow = ({
 
     const ShowOrigin = () => {
         switch (order.origin) {
+            case 'gift':
+                return <i className="bi bi-gift" title="Подарок" aria-label="Подарок" />;
+
             case 'telegram':
                 return <i className="bi bi-send" />;
 
@@ -235,6 +238,7 @@ export const TableRow = ({
             onClick={handleClick}
         >
             <div
+                data-open-order-heading={isSelected ? '' : undefined}
                 style={{
                     userSelect: 'none',
                     WebkitUserSelect: 'none'
@@ -460,16 +464,18 @@ export const TableRow = ({
             </div>
 
             {isSelected && (
-                <DescRow
-                    ref={descRowRef}
-                    key={order.id}
-                    orders={orders}
-                    order={order}
-                    setSelectedOrder={setSelectedOrder}
-                    handleDetailsClick={handleDetailsClick}
-                    isChanged={isChanged}
-                    setIsChanged={setIsChanged}
-                />
+                <div data-order-details>
+                    <DescRow
+                        ref={descRowRef}
+                        key={order.id}
+                        orders={orders}
+                        order={order}
+                        setSelectedOrder={setSelectedOrder}
+                        handleDetailsClick={handleDetailsClick}
+                        isChanged={isChanged}
+                        setIsChanged={setIsChanged}
+                    />
+                </div>
             )}
         </div>
     );

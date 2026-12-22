@@ -91,6 +91,13 @@ class settingsController{
 
             await sequelize.transaction(async (transaction) => {
 
+                await sequelize.query('SELECT pg_advisory_xact_lock(72419102)', { transaction });
+                for (const [key, model] of models) {
+                    if (key.startsWith('wallet') && data[key] === undefined && await model.count({ transaction })) {
+                        throw Object.assign(new Error('В копии отсутствует история бонусов и подарков'), { status: 409 });
+                    }
+                }
+
                 // 1. Очистка таблиц
                 // От дочерних к родительским
                 for (const [, model] of [...models].reverse()) {
@@ -137,6 +144,7 @@ class settingsController{
             return res.json('everything is okey');
 
         } catch (error) {
+            if (error.status === 409) return res.status(409).json({ message: error.message });
             console.error('Ошибка восстановления БД:', error);
 
             return res.status(500).json({

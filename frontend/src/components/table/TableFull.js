@@ -67,6 +67,8 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
     const datePickerRef = useRef(null)
     const [dateFrom, setDateFrom] = useState('')
     const [dateTo, setDateTo] = useState('')
+    const orderListRef = useRef(null)
+    const keyboardOrderRef = useRef(null)
 
     let orders = _.orderBy(_.orderBy(useSelector(state => state.order.order), 'createdAt', 'desc'), 'status', 'asc')
 
@@ -207,6 +209,39 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
             return true
         })
         .filter(order => !onlyPoster || (order.photos || []).some(el => el.type === 'poster'))
+
+    useEffect(() => {
+        if (isLoading || selectedOrder == null) return
+
+        const handleArrow = async event => {
+            if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+
+            const focus = document.activeElement
+            if (focus?.closest('[data-order-details], input, textarea, select, [contenteditable], [role="menu"], [role="listbox"]') ||
+                document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
+
+            const index = filteredOrders.findIndex(order => order.id === selectedOrder)
+            if (index === -1) return
+            const next = filteredOrders[index + (event.key === 'ArrowUp' ? -1 : 1)]
+            if (!next) return
+            event.preventDefault()
+            if (keyboardOrderRef.current) return
+
+            keyboardOrderRef.current = next.id
+            const switched = await handleDetailsClick(next.id)
+            if (!switched && keyboardOrderRef.current === next.id) keyboardOrderRef.current = null
+        }
+
+        window.addEventListener('keydown', handleArrow)
+        return () => window.removeEventListener('keydown', handleArrow)
+    }, [filteredOrders, handleDetailsClick, isLoading, selectedOrder])
+
+    useEffect(() => {
+        if (!selectedOrder || keyboardOrderRef.current !== selectedOrder) return
+        keyboardOrderRef.current = null
+        orderListRef.current?.querySelector('[data-open-order-heading]')?.scrollIntoView?.({ block: 'nearest' })
+    }, [selectedOrder])
 
     useEffect(() => {
         if (!datePickerOpen) return
@@ -541,7 +576,7 @@ export const TableFull = ({ selectedOrder, setSelectedOrder, collapsedOrderId, s
             )}
 
             <div className="w-full min-w-0">
-                <div className="w-full min-w-0">
+                <div ref={orderListRef} className="w-full min-w-0">
                     {isLoading ? (
                         <OrdersSkeleton rows={12} />
                     ) : (

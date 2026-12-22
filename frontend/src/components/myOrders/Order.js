@@ -5,6 +5,9 @@ import { toast } from 'sonner';
 import { deleteOrder } from '../../http/dbApi';
 import { deleteOrderId } from '../../store/orderReducer';
 import { OrderFiles } from './OrderFiles';
+import { EuroPostTracking } from './EuroPostTracking';
+
+const trackingButtonClass = 'px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition-colors whitespace-nowrap';
 
 const STATUS_ORDER = [
     'новый',
@@ -77,7 +80,13 @@ export const Order = ({
         Number(order.price_deliver || 0)
     ).toFixed(2);
 
-    const orderDate = `Заказ от ${formatDate(order.createdAt)}`;
+    const isGift = order.origin === 'gift';
+    const isEuroPost = ['E', 'E1'].includes(order.typePost);
+    const trackingNumber = order.codeOutside?.trim();
+    const orderDate = `${isGift ? 'Подарок от' : 'Заказ от'} ${formatDate(order.createdAt)}`;
+    const statusLabel = isGift
+        ? ({ paid: 'Оплачен', wait: 'Ожидает оплаты', cancelled: 'Отменён' }[order.isPayment] || 'Счёт готовится')
+        : (STATUS_ORDER[order.status] || 'неизвестно');
 
     const surname = String(order.FIO || '')
         .trim()
@@ -91,14 +100,14 @@ export const Order = ({
 
             {showSurname && (
                 <span className="md:hidden">
-                    {surname || orderDate}
+                    {isGift ? orderDate : surname || orderDate}
                 </span>
             )}
         </>
     );
 
     const deleteCurrentOrder = async () => {
-        if (!window.confirm('Вы уверены, что хотите удалить этот заказ?')) return;
+        if (!window.confirm(isGift ? 'Отменить заказ на сертификат?' : 'Вы уверены, что хотите удалить этот заказ?')) return;
 
         try {
             await deleteOrder(
@@ -270,7 +279,7 @@ export const Order = ({
                 </div>
 
                 <div className="hidden md:block min-w-0 truncate text-slate-500">
-                    {order.city}
+                    {isGift ? 'Сертификат' : order.city}
                 </div>
 
                 <div className="hidden md:block font-semibold text-slate-800 whitespace-nowrap text-right">
@@ -285,11 +294,81 @@ export const Order = ({
                     <span
                         className={`text-[10px] md:text-xs inline-flex items-center justify-center text-center font-medium px-2 py-1 rounded-full whitespace-nowrap min-w-[70px] ${getStatusClass(order.status)}`}
                     >
-                        {STATUS_ORDER[order.status] || 'неизвестно'}
+                        {statusLabel}
                     </span>
                 </div>
 
             </button>
+        );
+    }
+
+    if (isGift) {
+        const giftDetails = order.other || '';
+        const recipientLine = /^Получатель:[ \t]*(\+375\d{9})[ \t]*(?:\r?\n|$)/.exec(giftDetails);
+        const giftNote = recipientLine ? giftDetails.slice(recipientLine[0].length).trim() : giftDetails.trim();
+        const paymentClass = order.isPayment === 'paid' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#EAF1F8] text-[#274C77]';
+
+        return (
+            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                {renderHeader(
+                    <button type="button" onClick={onToggle} className="flex w-full items-center gap-3 border-b border-slate-200 px-4 py-3 text-left md:px-5" aria-expanded="true">
+                        <i className="bi bi-caret-up-fill text-slate-700" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 text-sm font-semibold text-slate-800">Подарочный сертификат №{order.order_number}</span>
+                        <span className={`shrink-0 rounded-full px-2 py-1 text-center text-[10px] font-medium md:text-xs ${paymentClass}`}>{statusLabel}</span>
+                    </button>
+                )}
+                <div className="grid gap-3 p-3 text-sm md:grid-cols-2 md:gap-4 md:p-5">
+                    <div className="min-w-0 rounded-md border border-[#D8E3ED] p-3 md:p-4">
+                        <div className="mb-3 flex items-center gap-2.5 font-semibold text-blue-950">
+                            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-blue-950"><i className="bi bi-gift" aria-hidden="true" /></span>
+                            О сертификате
+                        </div>
+                        <dl className="mb-0 space-y-2">
+                            <div className="flex flex-wrap justify-between gap-x-3">
+                                <dt className="font-normal text-slate-500">Дата заказа</dt>
+                                <dd className="mb-0 font-medium">{formatDate(order.createdAt)}</dd>
+                            </div>
+                            {recipientLine && (
+                                <div className="flex flex-wrap justify-between gap-x-3">
+                                    <dt className="font-normal text-slate-500">Телефон получателя</dt>
+                                    <dd className="mb-0 font-medium tabular-nums">{recipientLine[1]}</dd>
+                                </div>
+                            )}
+                            {giftNote && (
+                                <div>
+                                    <dt className="font-normal text-slate-500">Примечание</dt>
+                                    <dd className="mb-0 mt-1 whitespace-pre-wrap break-words">{giftNote}</dd>
+                                </div>
+                            )}
+                        </dl>
+                    </div>
+                    <div className="min-w-0 rounded-md border border-[#D8E3ED] p-3 md:p-4">
+                        <div className="mb-3 flex items-center gap-2.5 font-semibold text-blue-950">
+                            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-blue-950"><i className="bi bi-credit-card" aria-hidden="true" /></span>
+                            Оплата
+                        </div>
+                        <div className="flex items-center justify-between gap-3 rounded-lg bg-[#F3F6FA] px-3 py-2">
+                            <span>{order.isPayment === 'paid' ? 'Оплачено' : 'Сумма к оплате'}</span>
+                            <strong className="whitespace-nowrap tabular-nums">{Number(total).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} р</strong>
+                        </div>
+                        {order.isPayment === 'wait' && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div>
+                                    <p className="mb-1 text-slate-500">ЕРИП → E-POS</p>
+                                    <span className="font-semibold tabular-nums">27307-1-{order.order_number}</span>
+                                </div>
+                                <button type="button" onClick={copyInvoice} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-2 font-medium text-[#274C77] hover:bg-slate-50">
+                                    <i className="bi bi-copy" aria-hidden="true" /> Скопировать
+                                </button>
+                            </div>
+                        )}
+                        {order.isPayment === 'none' && <p className="mb-0 mt-3 text-xs text-slate-500">Реквизиты появятся после выставления счёта.</p>}
+                    </div>
+                    {Number(order.status) === 0 && order.isPayment === 'none' && (
+                        <button type="button" onClick={deleteCurrentOrder} className="justify-self-start rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 md:col-span-2">Отменить заказ</button>
+                    )}
+                </div>
+            </section>
         );
     }
 
@@ -592,7 +671,7 @@ export const Order = ({
 
                     </div>
 
-                    {order.status === 5 && (
+                    {(Number(order.status) === 5 || (Number(order.status) === 6 && isEuroPost && trackingNumber)) && (
 
                         <div className="bg-white border rounded-md p-3 space-y-2">
 
@@ -631,11 +710,14 @@ export const Order = ({
                                                 '_blank'
                                             );
                                         }}
-                                        className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition-colors whitespace-nowrap"
+                                        className={trackingButtonClass}
                                     >
                                         Отследить
                                     </button>
 
+                                )}
+                                {isEuroPost && trackingNumber && (
+                                    <EuroPostTracking orderId={order.id} number={trackingNumber} buttonClassName={trackingButtonClass} />
                                 )}
 
                             </div>
@@ -644,7 +726,7 @@ export const Order = ({
 
                     )}
 
-                    {order.other && (
+                    {(order.other || order.bonusNote) && (
 
                         <div className="space-y-1 bg-white border rounded-md p-3">
 
@@ -653,7 +735,7 @@ export const Order = ({
                             </div>
 
                             <div className="w-full text-xs text-slate-700 whitespace-pre-wrap">
-                                {order.other}
+                                {[order.other, order.bonusNote].filter(Boolean).join('\n')}
                             </div>
 
                         </div>

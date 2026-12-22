@@ -107,6 +107,7 @@ try {
                     setCollapsedOrderId(null);
                 }, 3000);
             }
+            return true;
         } finally {
             switchingRef.current = false;
         }

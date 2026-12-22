@@ -280,12 +280,21 @@ const Statistic = () => {
     // ============ ПО ДНЯМ ============
     const dailyStats = useMemo(() => {
         if (!filteredOrder.length) return [];
+        const firstOrders = new Map();
+        for (const entry of order) {
+            if (!entry.phone) continue;
+            const first = firstOrders.get(entry.phone);
+            if (!first || new Date(entry.createdAt) < new Date(first.createdAt)) {
+                firstOrders.set(entry.phone, entry);
+            }
+        }
         const grouped = filteredOrder.reduce((acc, o) => {
             const d = new Date(o.createdAt);
             const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            const price = parseFloat(o.price);
-            if (isNaN(price)) return acc;
-            acc[key] = (acc[key] || 0) + price;
+            const day = acc[key] ||= { total: 0, orderCount: 0, firstCount: 0 };
+            day.total += parseFloat(o.price) || 0;
+            day.orderCount += 1;
+            if (firstOrders.get(o.phone) === o) day.firstCount += 1;
             return acc;
         }, {});
         const sortedDates = filteredOrder.map(o => new Date(o.createdAt)).sort((a, b) => a - b);
@@ -302,7 +311,9 @@ const Statistic = () => {
                 key,
                 date: new Date(cursor),
                 weekday,
-                total: Number((grouped[key] || 0).toFixed(2)),
+                total: Number((grouped[key]?.total ?? 0).toFixed(2)),
+                orderCount: grouped[key]?.orderCount ?? 0,
+                firstCount: grouped[key]?.firstCount ?? 0,
             });
             cursor.setDate(cursor.getDate() + 1);
         }
@@ -329,7 +340,7 @@ const Statistic = () => {
             weeks.push(currentWeek);
         }
         return [...weeks].reverse();
-    }, [filteredOrder]);
+    }, [filteredOrder, order]);
 
     // ============ НОВЫЕ КЛИЕНТЫ ============
     const newClientsByMonth = useMemo(() => {
@@ -1021,23 +1032,29 @@ const Statistic = () => {
                                                 return (
                                                     <div
                                                         key={di}
-                                                        title={`${day.date.toLocaleDateString('ru-RU')}: ${formatNumber(day.total, 2)} р`}
-                                                        className={`h-11 min-w-0 md:h-auto md:aspect-square rounded-md md:rounded-lg ${bgClass}
+                                                        title={`${day.date.toLocaleDateString('ru-RU')} · ${formatNumber(day.total, 2)} р · Заказов ${day.orderCount}, из них первых ${day.firstCount}`}
+                                                        className={`h-12 min-w-0 md:h-auto md:aspect-square rounded-md md:rounded-lg ${bgClass}
                                                                 flex flex-col items-center justify-center
                                                                 transition-colors cursor-default`}
                                                     >
                                                         <span className={`text-[10px] md:text-[11px] font-medium leading-none ${subClass}`}>
                                                             {day.date.getDate()}
                                                         </span>
-                                                        {day.total > 0 && (
+                                                        {day.orderCount > 0 && (
                                                             <span className={`mt-0.5 md:mt-1 text-[9px] sm:text-[11px] md:text-[15px] font-semibold md:font-bold leading-none tabular-nums ${textClass}`}>
                                                                 {formatNumber(Math.round(day.total))}
+                                                            </span>
+                                                        )}
+                                                        {day.orderCount > 0 && (
+                                                            <span className={`mt-0.5 whitespace-nowrap text-[9px] md:text-[11px] leading-none tabular-nums ${subClass}`}>
+                                                                <span className="sr-only">Всего заказов </span>{day.orderCount}
+                                                                <span className="sr-only">, из них первых </span> ({day.firstCount})
                                                             </span>
                                                         )}
                                                     </div>
                                                 );
                                             })}
-                                            <div className="h-11 min-w-0 md:h-auto md:aspect-square rounded-md md:rounded-lg bg-[#525A64]
+                                            <div className="h-12 min-w-0 md:h-auto md:aspect-square rounded-md md:rounded-lg bg-[#525A64]
                                                             flex flex-col items-center justify-center text-white">
                                                 <span className="text-[8px] md:text-[10px] uppercase md:tracking-wider opacity-50">
                                                     {week.weekStart?.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}

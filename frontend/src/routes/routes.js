@@ -1,3 +1,4 @@
+import Bonuses from "../pages/Bonuses"
 import Setting from "../pages/Setting"
 import Statistic from "../pages/Statistic"
 import Table from "../pages/Table"
@@ -11,7 +12,9 @@ import Partners from "../pages/Partners"
 import Expenses from "../pages/Expenses"
 import MyFiles from "../pages/MyFiles"
 import Tools from "../pages/Tools"
+import Logs from "../pages/Logs"
 import MyOrders from "../pages/MyOrders"
+import Gifts from "../pages/Gifts"
 import MyProfile from "../pages/MyProfile"
 import Templates from "../pages/Templates"
 import Contacts from "../pages/Contacts"
@@ -28,9 +31,11 @@ export const COMPONENT_MAP = {
     '/users':      Users,
     '/cloud':      Cloud,
     '/myOrders':   MyOrders,
+    '/gifts':      Gifts,
     '/myProfile':  MyProfile,
     '/myFiles':    MyFiles,
     '/web':        Web,
+    '/bonuses':    Bonuses,
     '/partners':   Partners,
     '/expenses':   Expenses,
     '/statistic':  Statistic,
@@ -38,6 +43,7 @@ export const COMPONENT_MAP = {
     '/history':    History,
     '/auth':       Auth,
     '/tools':      Tools,
+    '/logs':       Logs,
     '/templates':  Templates,
     '/contacts':   Contacts,
     '/EditorAI': EditorAI,

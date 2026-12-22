@@ -5,7 +5,12 @@ import { getOneUser } from '../../http/dbApi';
 import { setUser } from '../../store/privatePageReducer';
 import { useEffect } from 'react';
 
-export const PageAfterUpload = ({ amountPhoto, phone }) => {
+const rubles = value => Number(value).toLocaleString('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+}) + ' р';
+
+export const PageAfterUpload = ({ amountPhoto, phone, payment }) => {
     const navigate = useNavigate();
     const dispatch = useDispatch();
     const isAuth = useSelector(state => state.auth.auth);
@@ -67,6 +72,12 @@ export const PageAfterUpload = ({ amountPhoto, phone }) => {
                             ? 'Загружено 1 фото'
                             : `Загружено ${amountPhoto} фото`}
                     </div>
+                    {payment && <dl className="mx-auto mt-4 grid max-w-[280px] grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-left text-sm">
+                        <dt className="text-slate-600">Списано бонусов</dt>
+                        <dd className="text-right tabular-nums">{rubles(Number(payment.bonusSpent) / 100)}</dd>
+                        <dt className="font-semibold">К оплате за заказ</dt>
+                        <dd className="text-right font-semibold tabular-nums">{rubles(payment.price)}</dd>
+                    </dl>}
                 </div>
 
                 <div className="mx-5 border-t border-slate-100 sm:mx-8" />

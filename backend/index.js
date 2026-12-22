@@ -11,6 +11,7 @@ const https = require('https');
 const fs = require('fs');
 const {startTelegramPolling}=require('./services/telegram');
 const myFilesService = require('./services/myFilesService');
+const { expire: expireWalletFunds } = require('./services/wallet');
 
 const app = express()
 const PORT = process.env.PORT
@@ -19,6 +20,9 @@ if (localSms && (process.env.STATUS === 'release' || process.env.NODE_ENV === 'p
     throw new Error('Локальный режим SMS недоступен в production');
 }
 app.locals.localSms = localSms;
+const localSmsLanHost = localSms && process.argv.includes('--local-sms-lan') ? '192.168.1.2' : null;
+const localSmsLanOrigin = localSmsLanHost ? `http://${localSmsLanHost}:3001` : null;
+app.locals.localSmsLanOrigin = localSmsLanOrigin;
 
 app.use(fileUpload({
     defCharset: 'utf8',
@@ -40,7 +44,8 @@ app.use(cors({
         ]
         : [
             'http://localhost:3000',
-            'http://localhost:3002',
+            'http://localhost:3001',
+            ...(localSmsLanOrigin ? [localSmsLanOrigin] : []),
             'http://localhost:5173',
             'http://127.0.0.1:3000',
             'http://127.0.0.1:3002',
@@ -90,13 +95,18 @@ const start = async () => {
         await runDraftCleanup();
 
         // Затем повторяем проверку каждый час
+        const recordWalletExpiry = () => expireWalletFunds().catch(error => console.error('[Wallet] Ошибка списания просроченных средств:', error));
+        await recordWalletExpiry();
+        const walletTimer = setInterval(recordWalletExpiry, CLEANUP_INTERVAL);
+        walletTimer.unref();
+
         const cleanupTimer = setInterval(
             runDraftCleanup,
             CLEANUP_INTERVAL
         );
         cleanupTimer.unref();
 
-        server.listen({ port: PORT, host: localSms ? '127.0.0.1' : undefined }, () => {
+        server.listen({ port: PORT, host: localSmsLanHost || (localSms ? '127.0.0.1' : undefined) }, () => {
             console.log(`${process.env.STATUS === 'release' ? ' Server' : 'Local server'} started on port ${PORT}`);
             if (localSms) console.log('Локальные SMS-коды включены. Отправка кодов через SMS.by отключена.');
             //startTelegramPolling();

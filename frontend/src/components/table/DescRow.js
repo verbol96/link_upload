@@ -168,7 +168,7 @@ export const DescRow = forwardRef(({
   const users = useSelector(state=>state.order.users)
   const [price, setPrice] = useState(order.price || '');
   const [price_deliver, setPriceDeliver] = useState(order.price_deliver || '');
-  const [typePost, setTypePost] = useState(order.typePost)
+  const [typePost, setTypePost] = useState(order.typePost || '')
   const [FIO, setFIO] = useState(order.FIO || '')
   const [phone, setPhone] = useState(order.phone || '')
   const [city, setCity] = useState(order.city || '')
@@ -790,6 +790,7 @@ const SaveData = async () => {
       }
       const dataSend = {
           sum: price,
+          typePost,
           OPS: nameOPS.id,
           phone: phoneWithoutPlus(),
           name1: nameSplit(0),
@@ -797,7 +798,7 @@ const SaveData = async () => {
       };
 
       const sendConfirmation = window.confirm(
-          `Сумма: ${dataSend.sum} руб.\n` +
+          `Наложенный платёж: ${typePost === 'E1' ? 0 : dataSend.sum} руб.\n` +
           `Отделение: ${nameOPS.ops_name}\n` +
           `Телефон: ${dataSend.phone}\n` +
           `Получатель: ${dataSend.name1} ${dataSend.name2}`
@@ -972,27 +973,37 @@ const ShowBtnSms = (smsType, fanc, text) => {
   );
 };
 const AddInvoices = async () => {
-    const price = Number(order.price) || 0;
-    const priceDeliver = Number(order.price_deliver) || 0;
+    const isGift = order.origin === 'gift';
+    if (isGift) {
+        try {
+            await saveNow();
+        } catch {
+            toast.error('Не удалось сохранить изменения перед выставлением счёта');
+            return;
+        }
+    }
+    const invoiceOrder = isGift ? lastSavedData.current : order;
+    const price = Number(invoiceOrder.price) || 0;
+    const priceDeliver = Number(invoiceOrder.price_deliver) || 0;
     const totalAmount = (price + priceDeliver).toFixed(2);
+    const invoiceInfo = `${isGift ? 'Подарочный сертификат' : 'Заказ'} ${invoiceOrder.FIO}`;
     const sendConfirmation = window.confirm(
         `Подтвердите:\n` +
         `Номер заказа: ${order.order_number}\n` +
         `Цена: ${totalAmount}р\n` +
-        `Info: Заказ ${order.FIO}`
+        `Info: ${invoiceInfo}`
     );
     if (sendConfirmation) {
         const dataInvoices = {
             AccountNo: order.order_number,
             Amount: totalAmount,
-            Info: `Заказ ${order.FIO}`,
+            Info: invoiceInfo,
         };
         try {
             const { data } = await $host.post('api/ep/addInvoicesPay', dataInvoices);
             if (data) {
                 // Обновляем Redux — синхронизируем с бэком
                 dispatch(updateOrderAction(order.id, {
-                    ...order,
                     isPayment: 'wait',
                 }));
                 toast.success('Счёт выставлен');
@@ -1388,7 +1399,18 @@ const sendSmsNew = async () => {
 
 
 {['R', 'R1', 'R2'].includes(typePost) && (
-    <BelpostTracking key={codeOutside.trim()} number={codeOutside} onPrint={handlePrint} />
+    <BelpostTracking key={codeOutside.trim()} number={codeOutside} onPrint={handlePrint} labelOrder={{
+        type: typePost,
+        name: FIO,
+        address: adress,
+        postcode: postCode,
+        city,
+        district: raion,
+        region: oblast,
+        phone,
+        price,
+        delivery: price_deliver,
+    }} />
 )}
 {(typePost === 'E' || typePost === 'E1') && (
     <div className="mt-3">
@@ -1652,7 +1674,7 @@ const sendSmsNew = async () => {
 
   <div className="relative">
     <label className="absolute -top-2 left-2 bg-white px-1 text-xs text-slate-600">
-      Примечания клиента
+      {order.origin === 'gift' ? 'Получатель и примечание к подарку' : 'Примечания клиента'}
     </label>
     <textarea
       className="block w-full rounded-md border border-slate-300 px-2 py-2 text-sm outline-none focus:border-[#274C77]"
@@ -1660,6 +1682,7 @@ const sendSmsNew = async () => {
       value={other}
       onChange={e => setOther(e.target.value)}
     />
+    {order.bonusNote && <p className="mb-0 mt-1 px-2 text-xs text-[#274C77]">{order.bonusNote}</p>}
   </div>
 </section>
           </div>
@@ -1696,8 +1719,10 @@ const sendSmsNew = async () => {
           )}
           </section>
           {/* === Блок оплаты — для всех типов ЕРИП, вне зависимости от роли === */}
-          {(order.typePost === 'R1' || order.typePost === 'E1' || order.typePost === 'R2') &&
-          [1, 2, 3, 4, 5, 7].includes(Number(order.status)) && (
+          {(order.origin === 'gift' || (
+              ['R1', 'E1', 'R2'].includes(order.typePost) &&
+              [1, 2, 3, 4, 5, 7].includes(Number(order.status))
+          )) && (
               <div className="relative mt-4 pt-1">
                   {/* Подпись «ОПЛАТА» на рамке */}
                   <span className="absolute -top-2 left-3 px-1.5 bg-white
