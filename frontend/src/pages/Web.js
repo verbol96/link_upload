@@ -535,7 +535,7 @@ const upload = async (freeMagnet = null) => {
     // ===== ОБЁРТКА С ВАЛИДАЦИЕЙ =====
     const handleSubmit = () => upload(freeMagnetForSubmit);
 
-    const handleBeforeSubmit = (continueAction = null) => {
+    const handleBeforeSubmit = async (continueAction = null) => {
         if (!hasFullName) {
             setShowNameError(true);
             return false;
@@ -549,6 +549,13 @@ const upload = async (freeMagnet = null) => {
         const hasMagnet = formats.some(el => el.type === 'magnit' && el.files.length > 0);
         const hasGift = Boolean(freeMagnetForSubmit) || other.includes(giftNote) || hasMagnet;
         if (Number(SumTeorIn()) >= 10 && !orderPromptResolved && !hasGift) {
+            try {
+                const { data } = await $host.get('api/settings/magnet-prompt', { timeout: 5000 });
+                if (data.enabled !== true) return true;
+            } catch {
+                // Ошибка проверки акции не должна блокировать оформление заказа.
+                return true;
+            }
             setContinueOrderAction(() => continueAction);
             setOrderPromptKind('gift');
             setShowOrderPrompt(true);

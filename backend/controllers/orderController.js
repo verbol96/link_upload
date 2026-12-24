@@ -294,7 +294,7 @@ async getAll(req, res) {
         ]
     });
 
-    const settings = await Settings.findAll();
+    const settings = await Settings.scope('catalog').findAll();
 
     const users = await User.findAll({
         attributes: [
@@ -409,7 +409,7 @@ async getAll(req, res) {
 
     async getAllNewStart(req,res){
 
-        const settings = await Settings.findAll()
+        const settings = await Settings.scope('catalog').findAll()
 
         const users = await User.findAll({
 
@@ -497,7 +497,7 @@ async getAll(req, res) {
 
 
 
-      const settings = await Settings.findAll();
+      const settings = await Settings.scope('catalog').findAll();
 
       const users = await User.findAll({
 
@@ -1621,7 +1621,7 @@ async toJoinOrder(req, res) {
 
             // ===== ПРАЙС-ЛИСТ =====
 
-            const settings = await Settings.findAll();
+            const settings = await Settings.scope('catalog').findAll();
 
             const priceMap = {};
 

@@ -94,14 +94,22 @@ export const SendGroup = ({ phone, upload, isAuth, setIsValid, beforeSubmit, set
         const validCodes = ["25", "29", "33", "44"];
 
         if (validCodes.includes(code1)) {
-            if (isAuth || localStorage.getItem('token')) {
-                if (!beforeSubmit || beforeSubmit()) upload();
-            } else {
-                const continueWithSms = async () => {
-                    if (await sendSMS()) setIsFormSms(true);
-                };
-                if (!beforeSubmit || beforeSubmit(continueWithSms)) continueWithSms();
+            const continueWithSms = async () => {
+                if (await sendSMS()) setIsFormSms(true);
+            };
+            const authenticated = isAuth || localStorage.getItem('token');
+            if (beforeSubmit) {
+                pending.current = true;
+                setBusy(true);
+                try {
+                    if (!await beforeSubmit(authenticated ? null : continueWithSms)) return;
+                } finally {
+                    pending.current = false;
+                    setBusy(false);
+                }
             }
+            if (authenticated) upload();
+            else continueWithSms();
         } else {
             toast.error('Неверный код оператора', {
                 description: 'Поддерживаются: 25, 29, 33, 44',

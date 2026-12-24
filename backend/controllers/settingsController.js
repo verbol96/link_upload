@@ -4,11 +4,42 @@ const { rangeDate } = require('../services/expenseValues');
 
 require('dotenv').config()
 
+const magnetPromptId = 'c492e15b-759a-4bb3-9eb3-6813f0e2b665';
+
 class settingsController{
    
     async getAll(req,res){
-        const settings = await Settings.findAll({ attributes: ['id', 'type', 'title', 'name', 'price', 'createdAt', 'updatedAt'] })
+        const settings = await Settings.scope('catalog').findAll({ attributes: ['id', 'type', 'title', 'name', 'price', 'createdAt', 'updatedAt'] })
         return res.json(settings)
+    }
+
+    async getMagnetPrompt(req, res) {
+        res.set('Cache-Control', 'no-store');
+        try {
+            const setting = await Settings.findByPk(magnetPromptId, { attributes: ['name'] });
+            return res.json({ enabled: setting?.name !== 'disabled' });
+        } catch (error) {
+            console.error('Ошибка чтения настройки подарочного магнита:', error.message);
+            return res.status(500).json({ message: 'Не удалось получить настройку подарка' });
+        }
+    }
+
+    async setMagnetPrompt(req, res) {
+        const enabled = req.body?.enabled;
+        if (typeof enabled !== 'boolean') return res.status(400).json({ message: 'Укажите состояние переключателя' });
+        try {
+            await Settings.upsert({
+                id: magnetPromptId,
+                type: 'feature',
+                title: 'free_magnet_prompt',
+                name: enabled ? 'enabled' : 'disabled',
+                price: null
+            });
+            return res.json({ enabled });
+        } catch (error) {
+            console.error('Ошибка сохранения настройки подарочного магнита:', error.message);
+            return res.status(500).json({ message: 'Не удалось сохранить настройку подарка' });
+        }
     }
 
     async delete(req,res){

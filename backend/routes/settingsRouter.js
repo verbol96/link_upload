@@ -7,6 +7,8 @@ const adminMiddleware = require('../middleware/adminMiddleware')
 
 router.post('/add',  authMiddleware, adminMiddleware, settingsController.add)
 router.get('/getAll', settingsController.getAll)
+router.get('/magnet-prompt', settingsController.getMagnetPrompt)
+router.put('/magnet-prompt', authMiddleware, adminMiddleware, settingsController.setMagnetPrompt)
 router.put('/update', authMiddleware, adminMiddleware, settingsController.update)
 router.delete('/delete/:id', authMiddleware, adminMiddleware, settingsController.delete)
 router.get('/getCopyBD', authMiddleware, adminMiddleware, settingsController.getCopyBD)

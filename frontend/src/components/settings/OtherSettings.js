@@ -1,5 +1,5 @@
 import { getCopyBD, setCopyBD } from "../../http/dbApi";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from 'sonner';
 import { Button } from '../../ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../ui/dialog';
@@ -10,6 +10,55 @@ const btnCls = "w-full h-10 flex items-center justify-center gap-2 " +
     "bg-white text-[#374151] border border-slate-200 rounded-md " +
     "hover:bg-slate-50 text-[11.5px] font-medium " +
     "transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
+
+function MagnetPromptSetting() {
+    const [enabled, setEnabled] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setFailed(false);
+        $host.get('api/settings/magnet-prompt', { signal: controller.signal })
+            .then(({ data }) => {
+                if (!controller.signal.aborted) setEnabled(data.enabled);
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setFailed(true);
+            });
+        return () => controller.abort();
+    }, [retry]);
+
+    const toggle = async () => {
+        setSaving(true);
+        try {
+            const { data } = await $host.put('api/settings/magnet-prompt', { enabled: !enabled });
+            setEnabled(data.enabled);
+        } catch {
+            toast.error('Не удалось сохранить настройку');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-3 md:col-span-2 md:p-4 xl:col-span-3">
+            <div>
+                <h3 className="mb-1 text-sm font-medium text-slate-800">Предлагать бесплатный магнит 5×8</h3>
+                <p className="mb-0 text-xs text-slate-500">
+                    {failed ? 'Не удалось загрузить настройку' : enabled === null ? 'Загрузка…' : enabled ? 'Предложение показывается при оформлении заказа' : 'Предложение на паузе'}
+                </p>
+            </div>
+            {failed ? <button type="button" className="text-xs text-[#274C77] underline" onClick={() => setRetry(value => value + 1)}>Повторить</button> :
+                <button type="button" role="switch" aria-label="Предлагать бесплатный магнит 5×8"
+                    aria-checked={enabled === true} disabled={enabled === null || saving} onClick={toggle}
+                    className={`h-7 w-12 shrink-0 rounded-full p-1 transition-colors disabled:opacity-50 ${enabled ? 'bg-[#274C77]' : 'bg-slate-300'}`}>
+                    <span className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${enabled ? 'translate-x-5' : ''}`} />
+                </button>}
+        </div>
+    );
+}
 
 export const OtherSettings = () => {
     const [fileBD, setFileBD] = useState(null);
@@ -145,6 +194,7 @@ export const OtherSettings = () => {
     return (
         <>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 w-full min-w-0">
+                <MagnetPromptSetting />
 
                 {/* === БЭКАП === */}
                 <div className="bg-white border border-slate-200 rounded-xl p-3 md:p-4 flex flex-col">

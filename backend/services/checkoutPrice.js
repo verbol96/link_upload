@@ -18,7 +18,7 @@ function linePrice(setting, count, copies) {
 const decimal = amount => `${amount / 100n}.${String(amount % 100n).padStart(2, '0')}`;
 
 async function websitePrice(photos, giftPhotoId, transaction) {
-    const settings = await Settings.findAll({ attributes: ['type', 'title', 'price'], transaction });
+    const settings = await Settings.scope('catalog').findAll({ attributes: ['type', 'title', 'price'], transaction });
     const gift = photos.find(photo => photo.id === giftPhotoId && photo.type === 'magnit' &&
         photo.format === '5x8' && photo.amount === 1 && photo.copies === 1);
     let gross = 0n;
@@ -38,7 +38,7 @@ async function websitePrice(photos, giftPhotoId, transaction) {
 }
 
 async function draftPrice(folders, transaction) {
-    const settings = await Settings.findAll({ attributes: ['id', 'type', 'title', 'name', 'price'], transaction });
+    const settings = await Settings.scope('catalog').findAll({ attributes: ['id', 'type', 'title', 'name', 'price'], transaction });
     let gross = 0n;
     for (const folder of folders) {
         const setting = folder.type === 'template'

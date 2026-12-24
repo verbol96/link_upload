@@ -88,11 +88,18 @@ async function orderBonusPayment(id, transaction) {
 
 async function orderBonusNotes(orderIds) {
     if (!orderIds.length) return new Map();
-    const payments = await rows(`SELECT e.request_id AS id, SUM(e.cents)::text AS spent
-        FROM wallet_events e JOIN wallet_requests r ON r.id = e.request_id
-        WHERE e.request_id = ANY($orderIds::uuid[]) AND r.payload->>'orderCheckout' = 'true' AND e.action = 'debit'
-        GROUP BY e.request_id`, { orderIds });
-    return new Map(payments.map(({ id, spent }) => [id, `Списано бонусов: ${money(BigInt(spent)).replace('.', ',')} р`]));
+    try {
+        const payments = await rows(`SELECT e.request_id AS id, SUM(e.cents)::text AS spent
+            FROM wallet_events e JOIN wallet_requests r ON r.id = e.request_id
+            WHERE e.request_id = ANY($orderIds::uuid[]) AND r.payload->>'orderCheckout' = 'true' AND e.action = 'debit'
+            GROUP BY e.request_id`, { orderIds });
+        return new Map(payments.map(({ id, spent }) => [id, `Списано бонусов: ${money(BigInt(spent)).replace('.', ',')} р`]));
+    } catch (error) {
+        const postgresError = error.original || error.parent;
+        if (!['42501', '42P01'].includes(postgresError?.code)) throw error;
+        console.error('[Wallet] Не удалось загрузить примечания к заказам:', postgresError.message);
+        return new Map();
+    }
 }
 
 async function refundOrderBonuses(order, transaction) {
