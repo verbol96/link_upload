@@ -6,6 +6,10 @@
 }
 
 .tennis, .tennis-dialog {
+    --safe-top: max(env(safe-area-inset-top), var(--tennis-inset-top, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom), var(--tennis-inset-bottom, 0px));
+    --safe-left: max(env(safe-area-inset-left), var(--tennis-inset-left, 0px));
+    --safe-right: max(env(safe-area-inset-right), var(--tennis-inset-right, 0px));
     --ink: #14254a;
     --blue: #425f78;
     --ball: #dce6c5;
@@ -18,7 +22,8 @@
 .tennis {
     isolation: isolate;
     min-height: 100dvh;
-    padding: max(16px, env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom));
+    padding: max(16px, var(--safe-top)) max(14px, var(--safe-right))
+        calc(32px + var(--safe-bottom)) max(14px, var(--safe-left));
     background: #f3f6fb;
 }
 .tennis-page { max-width: 610px; margin: auto; }
@@ -269,13 +274,15 @@
     .tennis-dialog[role="dialog"] {
         top: auto;
         bottom: var(--tennis-keyboard-inset, 0px);
-        max-height: min(88dvh, calc(var(--tennis-viewport-height, 100dvh) - 8px));
+        max-height: min(88dvh, calc(var(--tennis-viewport-height, 100dvh) - var(--safe-top) - 8px));
         width: 100%;
         max-width: none;
         left: 0;
         transform: none;
         border-radius: 24px 24px 0 0;
-        padding-bottom: max(12px, calc(env(safe-area-inset-bottom) - var(--tennis-keyboard-inset, 0px)));
+        padding-left: max(22px, var(--safe-left));
+        padding-right: max(22px, var(--safe-right));
+        padding-bottom: max(12px, calc(var(--safe-bottom) - var(--tennis-keyboard-inset, 0px)));
         animation: none;
     }
     .tennis-dialog:has(.tennis-score-fields) { gap: 10px; padding-top: 16px; }
@@ -284,7 +291,7 @@
     .tennis-score-fields + .tennis-primary { margin-top: 12px; }
 }
 @media (max-width: 360px) {
-    .tennis { padding-inline: 8px; }
+    .tennis { padding-inline: max(8px, var(--safe-left)) max(8px, var(--safe-right)); }
     .tennis-table { padding-inline: 10px; }
     .tennis-table th:nth-child(4) { width: 54px; }
     .tennis-table td:nth-child(4) { font-size: 13px; }
@@ -293,7 +300,7 @@
     .tennis-match { gap: 6px; font-size: 13px; }
 }
 @media (min-width: 760px) {
-    .tennis { padding-top: 34px; }
+    .tennis { padding-top: max(34px, var(--safe-top)); }
     .tennis-table { padding-inline: 22px; }
     .tennis-match { font-size: 16px; }
     .tennis-match:hover .tennis-entry { background: #e9effb; }

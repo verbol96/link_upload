@@ -12,6 +12,54 @@ const baseURL = process.env.NODE_ENV === 'development' ? '/' :
 const api = axios.create({ baseURL, timeout: 10000 });
 const access = key => ({ headers: { 'X-Tennis-Key': key } });
 
+function useTelegramApp() {
+    useEffect(() => {
+        let app;
+        const updateInsets = () => {
+            for (const edge of ['top', 'bottom', 'left', 'right']) {
+                const inset = (app.safeAreaInset?.[edge] || 0) + (app.contentSafeAreaInset?.[edge] || 0);
+                document.documentElement.style.setProperty(`--tennis-inset-${edge}`, `${inset}px`);
+            }
+        };
+        const connect = () => {
+            if (app || !window.Telegram?.WebApp) return;
+            app = window.Telegram.WebApp;
+            app.ready();
+            app.expand();
+            if (app.isVersionAtLeast('6.1')) app.setHeaderColor('#f3f6fb');
+            if (app.isVersionAtLeast('8.0')) {
+                updateInsets();
+                app.onEvent('safeAreaChanged', updateInsets);
+                app.onEvent('contentSafeAreaChanged', updateInsets);
+            }
+        };
+        window.addEventListener('tennis-telegram-ready', connect);
+        connect();
+        return () => {
+            window.removeEventListener('tennis-telegram-ready', connect);
+            if (!app?.isVersionAtLeast('8.0')) return;
+            app.offEvent('safeAreaChanged', updateInsets);
+            app.offEvent('contentSafeAreaChanged', updateInsets);
+            for (const edge of ['top', 'bottom', 'left', 'right']) {
+                document.documentElement.style.removeProperty(`--tennis-inset-${edge}`);
+            }
+        };
+    }, []);
+}
+
+function useTelegramDialogBack(onClose, busy = false) {
+    useEffect(() => {
+        const app = window.Telegram?.WebApp;
+        if (!app?.isVersionAtLeast('6.1') || busy) return;
+        app.BackButton.onClick(onClose);
+        app.BackButton.show();
+        return () => {
+            app.BackButton.offClick(onClose);
+            app.BackButton.hide();
+        };
+    }, [onClose, busy]);
+}
+
 // В старых турнирах сохранялся один итоговый счёт.
 const gamesOf = score => !score ? [] : Array.isArray(score[0]) ? score : [score];
 
@@ -129,6 +177,7 @@ function Setup({ players, onCreate, onCancel }) {
 function DeleteTournament({ item, onClose, onDeleted }) {
     const [password, setPassword] = useState('');
     const [busy, setBusy] = useState(false);
+    useTelegramDialogBack(onClose, busy);
     const [error, setError] = useState('');
     const submit = async event => {
         event.preventDefault();
@@ -239,6 +288,7 @@ function ScoreEditor({ editing, matches, players, onSave, onClose }) {
         return [0, 1].map(game => games[game]?.map(String) || ['', '']);
     });
     const [busy, setBusy] = useState(false);
+    useTelegramDialogBack(onClose, busy);
     const tied = values.some(([a, b]) => a !== '' && b !== '' && Number(a) === Number(b));
     const complete = values.flat().every(value => value !== '');
     const submit = async event => {
@@ -284,6 +334,7 @@ function ScoreEditor({ editing, matches, players, onSave, onClose }) {
 }
 
 function PlayerMatches({ playerId, data, onClose }) {
+    useTelegramDialogBack(onClose);
     const { players, matches, scores } = data;
     return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
         <DialogContent className="tennis-dialog tennis-player-matches max-w-sm" aria-describedby={undefined}>
@@ -417,9 +468,10 @@ function Tournament({ roomKey }) {
 }
 
 export default function Tennis() {
+    useTelegramApp();
     const { hash } = useLocation();
     const navigate = useNavigate();
-    const roomKey = hash.slice(1);
+    const roomKey = /^#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(hash) ? hash.slice(1) : '';
     const [tab, setTab] = useState('current');
     const [data, setData] = useState(null);
     const [error, setError] = useState('');

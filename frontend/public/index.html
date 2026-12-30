@@ -2,6 +2,15 @@
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
+    <script>
+      if (location.pathname.toLowerCase().replace(/\/$/, '') === '/tennis' &&
+          new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion')) {
+        const sdk = document.createElement('script');
+        sdk.src = 'https://telegram.org/js/telegram-web-app.js?65';
+        sdk.onload = () => window.dispatchEvent(new Event('tennis-telegram-ready'));
+        document.head.appendChild(sdk);
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <!-- Цвет адресной строки браузера на мобилке — цвет твоей шапки -->
