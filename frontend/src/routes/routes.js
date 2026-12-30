@@ -2,6 +2,7 @@ import Bonuses from "../pages/Bonuses"
 import Setting from "../pages/Setting"
 import Statistic from "../pages/Statistic"
 import Table from "../pages/Table"
+import Tennis from "../pages/Tennis"
 import Web from "../pages/Web"
 import Cloud from "../pages/Cloud"
 import Users from "../pages/Users"
@@ -27,6 +28,7 @@ import {EditorAI} from "../pages/EditorAI"
 // ============================================================
 export const COMPONENT_MAP = {
     '/table':      Table,
+    '/tennis':     Tennis,
     '/redactor':   RedactorPhoto,
     '/users':      Users,
     '/cloud':      Cloud,

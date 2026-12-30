@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 
 // Соответствие маршрута и заголовка вкладки
 const ROUTE_TITLES = {
+    '/tennis':    'Большой теннис',
     '/table':     'Заказы',
     '/redactor':  'Редактор',
     '/cloud':     'Файлы',

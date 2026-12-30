@@ -64,6 +64,7 @@ export const EXTRA_ROUTES = [
 
 // Публичные роуты (когда не авторизован)
 export const PUBLIC_ROUTES = [
+    { path: '/tennis', roles: ['*'] },
     { path: '/web', roles: ['*'] },
     { path: '/auth', roles: ['*'] },
     { path: '/contacts', roles: ['*'] },

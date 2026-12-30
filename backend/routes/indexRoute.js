@@ -19,5 +19,6 @@ router.use('/my-files', myFilesRouter)
 router.use('/editor', editorRouter);
 
 router.use('/wallet', require('./walletRouter'));
+router.use('/tennis', require('./tennisRouter'));
 
 module.exports = router
