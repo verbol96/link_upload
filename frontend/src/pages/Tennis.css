@@ -147,6 +147,13 @@
     overflow-wrap: anywhere;
 }
 .tennis-match:first-child { border-top: 0; }
+.tennis-round {
+    padding: 14px 0 8px;
+    color: var(--muted);
+    font-weight: 650;
+    font-size: 14px;
+}
+.tennis-match + .tennis-round { border-top: 1px solid var(--line); }
 .tennis-match > span:last-child { text-align: left; }
 .tennis-match .winner { font-weight: 780; color: var(--blue); }
 .tennis-match b { text-align: center; font-size: 13px; font-weight: 650; }

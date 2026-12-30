@@ -36,16 +36,17 @@ const roster = row => {
 };
 // Старые турниры хранят состав и счёт в самой записи. Новые используют отдельные строки.
 function publicData(row, names, records = []) {
-    const { name, players: ids = [] } = roster(row);
+    const { name, players: ids = [], rounds = 1 } = roster(row);
     const scores = row.price ? JSON.parse(row.price) : [];
     for (const record of records) {
         const [index, value] = JSON.parse(record.price);
         if (record.title === member.title) ids[index] = value;
         else scores[index] = value;
     }
-    const matches = schedule(ids.length);
+    const pairs = schedule(ids.length);
+    const matches = Array.from({ length: rounds }, () => pairs).flat();
     return {
-        name, matches,
+        name, matches, rounds, matchesPerRound: pairs.length,
         players: ids.map(id => names.get(id) ?? id),
         scores: matches.map((_, index) => scores[index] ?? null),
         createdAt: row.createdAt
@@ -117,7 +118,7 @@ router.get('/manage', handle(async (req, res) => {
         tournaments: records.filter(row => row.title === tournament.title).map(row => {
             const data = publicData(row, names, byTournament.get(row.id));
             // Старые турниры с именами вместо ID создавались без записи в журнале.
-            const archived = Boolean(row.price) && !created.has(row.id) && !roster(row).players.some(isId);
+            const archived = data.rounds === 1 && Boolean(row.price) && !created.has(row.id) && !roster(row).players.some(isId);
             return { key: row.id, name: data.name, players: data.players, createdAt: data.createdAt,
                 played: data.scores.filter(Boolean).length, total: data.matches.length, archived };
         }),
@@ -165,10 +166,10 @@ router.delete('/players', handle(async (req, res) => {
         const tournaments = await Settings.findAll({ where: tournament, transaction });
         for (const row of tournaments) {
             if (!row.price) continue;
-            const { name, players: ids } = roster(row);
+            const { players: ids, ...metadata } = roster(row);
             const snapshot = ids.map(id => names.get(id) ?? id);
             if (JSON.stringify(snapshot) !== JSON.stringify(ids)) {
-                await row.update({ name: JSON.stringify(name ? { name, players: snapshot } : snapshot) }, { transaction });
+                await row.update({ name: JSON.stringify({ ...metadata, players: snapshot }) }, { transaction });
             }
         }
         await Settings.destroy({ where: player, transaction });
@@ -224,6 +225,27 @@ router.get('/', handle(async (req, res) => {
     res.json(publicData(row, names, records));
 }));
 
+router.post('/rounds', handle(async (req, res) => {
+    const result = await sequelize.transaction(async transaction => {
+        const row = await Settings.findOne({
+            where: req.tournament, transaction, lock: transaction.LOCK.UPDATE
+        });
+        if (!row) return null;
+        const names = nameMap(await Settings.findAll({ where: player, transaction }));
+        const records = await Settings.findAll({ where: { ...details, name: row.id }, transaction });
+        const data = publicData(row, names, records);
+        if (req.body?.rounds !== data.rounds || !data.scores.length || !data.scores.every(Boolean)) {
+            return { conflict: true, ...data };
+        }
+        const rounds = data.rounds + 1;
+        await row.update({ name: JSON.stringify({ ...roster(row), rounds }) }, { transaction });
+        await addLog(`Добавлен круг №${rounds} · матчей: ${data.matchesPerRound}`, row.id, transaction);
+        return publicData(row, names, records);
+    });
+    if (!result) return res.status(404).json({ message: 'Турнир не найден' });
+    res.status(result.conflict ? 409 : 201).json(result);
+}));
+
 router.delete('/', handle(async (req, res) => {
     if (req.body?.password !== '1') {
         return res.status(403).json({ message: 'Неверный пароль' });
@@ -273,8 +295,8 @@ router.patch('/', handle(async (req, res) => {
         }
         if (JSON.stringify(previous) === JSON.stringify(score)) return data;
         data.scores[match] = score;
-        if (row.price) {
-            await row.update({ price: JSON.stringify(data.scores) }, { transaction });
+        if (row.price && match < data.matchesPerRound) {
+            await row.update({ price: JSON.stringify(data.scores.slice(0, data.matchesPerRound)) }, { transaction });
         } else {
             const existing = records.find(entry => entry.title === resultRow.title && JSON.parse(entry.price)[0] === match);
             const price = JSON.stringify([match, score]);

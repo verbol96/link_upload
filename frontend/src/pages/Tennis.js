@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import axios from 'axios';
@@ -363,6 +363,7 @@ function PlayerMatches({ playerId, data, onClose }) {
 }
 
 function Tournament({ roomKey }) {
+    const [addingRound, setAddingRound] = useState(false);
     const [playerId, setPlayerId] = useState(null);
     const [data, setData] = useState(null);
     const [error, setError] = useState('');
@@ -414,6 +415,26 @@ function Tournament({ roomKey }) {
         }
     };
 
+    const addRound = async () => {
+        if (addingRound) return;
+        setAddingRound(true);
+        try {
+            const result = await api.post('api/tennis/rounds', { rounds: data.rounds }, access(roomKey));
+            revision.current++;
+            setData(result.data);
+            setError('');
+            toast.success(`Добавлен круг №${result.data.rounds}`);
+        } catch (err) {
+            if (err.response?.status === 409) {
+                revision.current++;
+                setData(err.response.data);
+                toast.info('Турнир уже изменился. Проверьте список матчей.');
+            } else toast.error(err.response?.data?.message || 'Не удалось добавить круг');
+        } finally {
+            setAddingRound(false);
+        }
+    };
+
     if (!data) return <p role="status">{error || 'Загружаем турнир…'}</p>;
     const { players, scores, matches } = data;
     const completed = scores.filter(Boolean).length;
@@ -451,15 +472,23 @@ function Tournament({ roomKey }) {
                     {matches.map(([a, b], match) => {
                         const score = scores[match];
                         const points = score && matchResult(score).points;
-                        return <button type="button" key={match} className="tennis-match"
-                            onClick={() => setEditing({ match, previous: score })}>
-                            <span className={points === 2 ? 'winner' : ''}>{players[a]}</span>
-                            <b className={score ? 'tennis-result' : 'tennis-entry'}>{score ? gamesOf(score).map((game, index) =>
-                                <span key={index}>{game.join(':')}</span>) : 'Внести'}</b>
-                            <span className={points === 0 ? 'winner' : ''}>{players[b]}</span>
-                        </button>;
+                        return <Fragment key={match}>
+                            {data.rounds > 1 && match % data.matchesPerRound === 0 &&
+                                <h3 className="tennis-round">Круг {match / data.matchesPerRound + 1}</h3>}
+                            <button type="button" className="tennis-match" disabled={addingRound}
+                                onClick={() => setEditing({ match, previous: score })}>
+                                <span className={points === 2 ? 'winner' : ''}>{players[a]}</span>
+                                <b className={score ? 'tennis-result' : 'tennis-entry'}>{score ? gamesOf(score).map((game, index) =>
+                                    <span key={index}>{game.join(':')}</span>) : 'Внести'}</b>
+                                <span className={points === 0 ? 'winner' : ''}>{players[b]}</span>
+                            </button>
+                        </Fragment>;
                     })}
                 </div>
+                {completed === matches.length && <button type="button" className="tennis-primary"
+                    disabled={addingRound} onClick={addRound}>
+                    {addingRound ? 'Добавляем…' : 'Добавить ещё один круг'}
+                </button>}
             </section>
         </div>
         {playerId !== null && <PlayerMatches playerId={playerId} data={data} onClose={() => setPlayerId(null)} />}
@@ -517,9 +546,13 @@ export default function Tennis() {
                     !data ? <p role="status">Загрузка…</p> :
                     tab === 'current' ? (() => {
                         const current = data.tournaments.find(item => !item.archived && item.played < item.total);
+                        const lastFinished = data.tournaments.find(item => !item.archived && item.played === item.total);
                         return current ? <Tournament key={current.key} roomKey={current.key} /> : <section className="tennis-panel tennis-empty-current">
                             <span className="tennis-empty-icon"><i className="bi bi-trophy" aria-hidden="true" /></span>
                             <h2>Текущего турнира пока нет</h2>
+                            {lastFinished && <button className="tennis-primary" onClick={() => openRoom(lastFinished.key)}>
+                                Открыть последний турнир
+                            </button>}
                             <p>Добавьте игроков и создайте турнир — он появится здесь.</p>
                             <button className="tennis-primary" onClick={() => setTab(data.players.length >= 2 ? 'tournaments' : 'players')}>
                                 {data.players.length >= 2 ? 'Создать турнир' : 'Добавить игроков'}
